@@ -70,7 +70,14 @@ final class MeasureTests: XCTestCase {
         app.launchEnvironment["TEEP_SAMPLE"] = "1"
         app.launch()
         XCTAssertTrue(app.buttons["begin"].waitForExistence(timeout: 30))
-        app.buttons["begin"].tap()
+        // Now and then a simulator loses a touch. It is pressed again, and the count is written down, so that it is never hidden.
+        var taps = 0
+        while app.buttons["begin"].exists, taps < 4 {
+            taps += 1
+            app.buttons["begin"].tap()
+            _ = app.buttons["begin"].waitForNonExistence(timeout: 5)
+        }
+        XCTAssertFalse(app.buttons["begin"].exists, "the workout did not start after \(taps) presses")
         let pulse = app.descendants(matching: .any)["pulse"].firstMatch
         var step = 0
         func look() {
@@ -118,12 +125,12 @@ final class MeasureTests: XCTestCase {
         let start = Date()
         let came = arrived(90)
         look()
-        print("PULSE asked=\(asked) came=\(came) after \(Int(Date().timeIntervalSince(start))) s, label=\(pulse.label), trace=\(pulse.value ?? "")")
-        let note = XCTAttachment(string: "PULSE asked=\(asked) came=\(came) after \(Int(Date().timeIntervalSince(start))) s, label=\(pulse.label), trace: \(pulse.value ?? "")")
+        let trace = pulse.exists ? "label=\(pulse.label), trace: \(pulse.value ?? "")" : "no pulse line on the screen"
+        let note = XCTAttachment(string: "PULSE asked=\(asked) taps=\(taps) came=\(came) after \(Int(Date().timeIntervalSince(start))) s, \(trace)")
         note.name = "note"
         note.lifetime = .keepAlways
         add(note)
         if came { return }
-        XCTFail("no pulse. trace: \(pulse.value ?? "") On the screen: " + app.debugDescription + "\nSystem: " + system.debugDescription)
+        XCTFail("no pulse. \(trace) On the screen: " + app.debugDescription + "\nSystem: " + system.debugDescription)
     }
 }
