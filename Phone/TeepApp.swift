@@ -44,6 +44,10 @@ final class Page: NSObject, ObservableObject {
     @Published private(set) var failed = false
     let view: WKWebView
     private var busy = false
+    private let morning = MorningReader()
+    /// The page has a plan, so the morning numbers have a use.
+    private var hasPlan = false
+    private var reading = false
 
     override init() {
         let c = WKWebViewConfiguration()
@@ -71,6 +75,18 @@ final class Page: NSObject, ObservableObject {
     func refresh() {
         view.evaluateJavaScript("window.teepWatchOut&&window.teepWatchOut();0")
         deliver()
+        giveMorning()
+    }
+
+    /// The page only fills in what is still empty, so what the person typed always stays.
+    private func giveMorning() {
+        guard hasPlan, !reading else { return }
+        reading = true
+        Task {
+            defer { reading = false }
+            guard let m = await morning.read(), let d = try? JSONEncoder().encode(m), let text = String(data: d, encoding: .utf8) else { return }
+            _ = try? await view.callAsyncJavaScript("return window.teepMorningIn?window.teepMorningIn(JSON.parse(text)):'later'", arguments: ["text": text], contentWorld: .page)
+        }
     }
 
     /// A workout leaves the phone's inbox only after the page has answered.
@@ -96,6 +112,7 @@ extension Page: WKScriptMessageHandler {
               let d = (m.body as? String)?.data(using: .utf8), DayPlan.read(d) != nil else { return }
         WatchLink.shared.send(plan: d)
         deliver()
+        if !hasPlan { hasPlan = true; giveMorning() }
     }
 }
 

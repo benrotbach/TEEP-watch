@@ -144,5 +144,10 @@ check(Today.read(on: noon, tz, from: shelf)?.title == "אינטרוולים", "t
 check(Today.read(on: noon.addingTimeInterval(86_400), tz, from: shelf) == nil, "and nothing the day after")
 shelf.removePersistentDomain(forName: "teep-tests")
 check(planLine(runDay) == "2 חזרות של 400 מ׳" && planLine(day) == "3 תרגילים · 4 סטים", "one line for each kind of day")
+// The morning
+func night(_ a: Double, _ b: Double) -> DateInterval { DateInterval(start: at(a * 3600), end: at(b * 3600)) }
+check(Morning.union([night(0, 3), night(2, 5), night(6, 7), night(6.2, 6.5)]) == 6 * 3600, "the same minute from two sources counts once")
+check([1.0, 5.9, 6, 6.9, 7, 9].map { Morning.quality($0 * 3600) } == [nil, "bad", "ok", "ok", "good", "good"], "the night by its length")
+check(Morning(day: "d", rhr: nil, asleep: 0) == nil && Morning(day: "d", rhr: 300, asleep: 0) == nil && Morning(day: "d", rhr: 51.6, asleep: 0)?.rhr == 52, "only numbers that make sense")
 print(failed == 0 ? "ALL PASSED" : "\(failed) FAILED")
 exit(failed == 0 ? 0 : 1)

@@ -25,9 +25,12 @@ targets:
         UILaunchScreen: {}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         WKAppBoundDomains: [teepapp.com]
+        NSHealthShareUsageDescription: "כדי למלא לבד את בדיקת הבוקר: דופק במנוחה ושינה. הנתונים נשארים במכשיר שלך."
+        NSHealthUpdateUsageDescription: "TEEP באייפון רק קוראת, ולא כותבת כלום."
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.teepapp.app
+        CODE_SIGN_ENTITLEMENTS: Phone/Teep.entitlements
         TARGETED_DEVICE_FAMILY: "1"
   TeepWatch:
     type: application
