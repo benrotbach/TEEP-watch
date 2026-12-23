@@ -220,6 +220,11 @@ final class Store: ObservableObject {
         WKInterfaceDevice.current().play(.click)
     }
 
+    func skipExercise() {
+        session.skipExercise()
+        WKInterfaceDevice.current().play(.click)
+    }
+
     func dropSet() {
         guard session.canDropSet else { return }
         session.dropSet()

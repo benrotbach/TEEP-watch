@@ -102,7 +102,7 @@ struct StopView: View {
     @Environment(\.dismiss) private var dismiss
     var body: some View {
         let s = store.session
-        VStack(spacing: 8) {
+        VStack(spacing: 6) {
             if store.run == nil, let e = s.changing {
                 Text("\(e.name) · \(e.sets) סטים").font(.system(size: 15, weight: .heavy)).lineLimit(1).minimumScaleFactor(0.7)
                     .accessibilityIdentifier("setsNow")
@@ -111,11 +111,19 @@ struct StopView: View {
                     change("סט פחות") { store.dropSet(); if store.session.finished { dismiss() } }
                         .disabled(!s.canDropSet).opacity(s.canDropSet ? 1 : 0.4).accessibilityIdentifier("dropSet")
                 }
+                if let n = s.skippable {
+                    Button { store.skipExercise(); dismiss() } label: {
+                        Text("לדחות לסוף: \(n.name)").font(.system(size: 15, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.6)
+                            .padding(.horizontal, 6).frame(maxWidth: .infinity, minHeight: 40)
+                            .overlay(Rectangle().strokeBorder(Color.dim, lineWidth: 1)).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain).accessibilityIdentifier("skipExercise")
+                }
             } else {
                 Text("לסיים את האימון?").font(.system(size: 19, weight: .heavy))
             }
             Text(store.run != nil ? "מה שרצת עד עכשיו נשמר" : s.logs.isEmpty ? "עוד אין סטים, אז לא יישמר כלום" : "\(s.logs.count) מתוך \(s.totalSets) סטים. מה שעשית נשמר")
-                .font(.system(size: 14)).multilineTextAlignment(.center)
+                .font(.system(size: 14)).multilineTextAlignment(.center).lineLimit(store.run == nil ? 1 : 2).minimumScaleFactor(0.7)
             Button { dismiss(); store.endNow() } label: {
                 Text("לסיים עכשיו").font(.system(size: 16, weight: .semibold)).frame(maxWidth: .infinity, minHeight: 44)
                     .overlay(Rectangle().strokeBorder(Color.dim, lineWidth: 1)).contentShape(Rectangle())
@@ -130,7 +138,7 @@ struct StopView: View {
     private func change(_ title: String, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(title).font(.system(size: 16, weight: .heavy)).foregroundStyle(Color.ink).lineLimit(1).minimumScaleFactor(0.8)
-                .frame(maxWidth: .infinity, minHeight: 44).background(Color.lime).contentShape(Rectangle())
+                .frame(maxWidth: .infinity, minHeight: 40).background(Color.lime).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
     }

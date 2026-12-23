@@ -44,6 +44,8 @@ final class FlowTests: XCTestCase {
         app.buttons["dropSet"].tap()
         XCTAssertTrue(app.staticTexts["לחיצת חזה במכונה · 3 סטים"].waitForExistence(timeout: 5), app.debugDescription)
         XCTAssertTrue(app.buttons["endNow"].isHittable, app.debugDescription)
+        app.buttons["skipExercise"].tap()
+        XCTAssertTrue(app.staticTexts["חתירה בכבל בישיבה"].waitForExistence(timeout: 10), app.debugDescription)
     }
 
     func testWholeRun() {

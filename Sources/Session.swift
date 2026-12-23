@@ -138,6 +138,24 @@ struct Session: Codable, Equatable {
         plan[index].sets += 1
     }
 
+    /// The exercise that "skip" is about: the one on the screen, or the next one during the rest. Not when nothing else is left.
+    var skippable: Exercise? { begun && index < plan.count - 1 ? plan[index] : nil }
+    /// Goes on to the next exercise. What is left of this one waits at the end of the workout.
+    mutating func skipExercise() {
+        guard var rest = skippable else { return }
+        if setsDone == 0 {
+            plan.append(plan.remove(at: index))
+            index -= 1
+        } else {
+            rest.sets -= setsDone
+            rest.weight = weight
+            rest.reps = reps
+            plan[index].sets = setsDone
+            plan.append(rest)
+        }
+        nextExercise()
+    }
+
     /// Only a set that was not done yet can be taken off, and never the only one.
     var canDropSet: Bool { begun && !finished && !justDone && plan[index].sets > 1 }
     mutating func dropSet() {

@@ -3,6 +3,7 @@ import Foundation
 var failed = 0
 func check(_ ok: Bool, _ what: String) { print(ok ? "ok   " + what : "FAIL " + what); if !ok { failed += 1 } }
 
+func copyable(_ s: Session) -> Bool { (try? JSONDecoder().decode(Session.self, from: JSONEncoder().encode(s))) == s }
 let t0 = Date(timeIntervalSince1970: 1_800_000_000)
 var s = Session(plan: Session.sample, started: t0.addingTimeInterval(-600))
 s.begin(now: t0)
@@ -62,6 +63,17 @@ check(m.changing?.name == m.plan[1].name, "after the rest it is about the next e
 var one = Session(plan: [Exercise(name: "א", weight: 10, reps: 8, sets: 2)], started: t0)
 one.begin(now: t0); one.finishSet(now: t0); one.dropSet()
 check(one.finished && one.restUntil == nil && one.logs.count == 1 && one.asking == "א", "taking off the last set ends the workout")
+var j = Session(plan: Session.sample, started: t0)
+let names = j.plan.map(\.name)
+j.begin(now: t0)
+j.skipExercise()
+check(j.exercise?.name == names[1] && j.weight == 50 && j.plan.last?.name == names[0] && j.totalSets == 12, "a skipped exercise waits at the end")
+j.weight = 55; j.finishSet(now: t0); j.skipExercise()
+check(j.exercise?.name == names[2] && j.setsDone == 0 && j.weight == 30 && j.restUntil != nil && j.totalSets == 12, "skipped after one set: the rest of it waits too")
+check(j.plan.last?.name == names[1] && j.plan.last?.sets == 2 && j.plan.last?.weight == 55, "with the weight that was chosen")
+for _ in 0..<11 { j.endRest(); j.finishSet(now: t0) }
+check(j.finished && j.logs.count == 12 && Set(j.logs.map(\.name)).count == 4, "all the sets are done in the end")
+check(one.skippable == nil && copyable(j), "nothing to skip when the workout is over")
 let copy = try JSONDecoder().decode(Session.self, from: JSONEncoder().encode(s))
 check(copy == s, "saving and loading gives the same workout")
 check(Session.ladder.prefix(8) == [0, 2, 4, 6, 8, 10, 12.5, 15], "weights go 2 to 10, then 2.5 steps")
