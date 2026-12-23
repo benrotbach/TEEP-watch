@@ -1,5 +1,5 @@
 #!/bin/bash
-# One part of the checks: prepare, phone, pictures, measuring, tapping, results
+# One part of the checks: prepare, compile, phone, pictures, measuring, tapping, pulse, results; package, icon, sign
 set -eo pipefail
 cd "$(dirname "$0")/.."
 mkdir -p build out
@@ -47,6 +47,8 @@ part() {
     curl -fsSL -o build/xcodegen.zip https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip
     echo "85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b  build/xcodegen.zip" | shasum -a 256 -c
     unzip -qo build/xcodegen.zip -d build
+    # every upload needs a number of its own
+    [ -n "$PROJECT_BUILD_NUMBER" ] && sed -i '' "s/CURRENT_PROJECT_VERSION: \"1\"/CURRENT_PROJECT_VERSION: \"$PROJECT_BUILD_NUMBER\"/" project.yml
     build/xcodegen/bin/xcodegen generate
     xcrun simctl list devices available -j > build/devices.json
     WATCH=$(pick watchOS Ultra Ultra)
@@ -104,6 +106,35 @@ part() {
     [ $bad = 0 ]
     ;;
   tapping) run_test tapping FlowTests ;;
+  # the package as it goes to Apple, only without a signature
+  package)
+    xcodebuild archive -project TeepWatch.xcodeproj -scheme Teep -destination generic/platform=iOS -archivePath build/plain.xcarchive -derivedDataPath build/ddr CODE_SIGNING_ALLOWED=NO -quiet > build/package.log 2>&1 || {
+      grep -A3 "error:" build/package.log | cut -c1-300 | head -60; tail -5 build/package.log | cut -c1-300; return 1; }
+    grep "warning:" build/package.log | sort -u | cut -c1-250 | head -20 || true
+    python3 scripts/package.py build/plain.xcarchive/Products/Applications/Teep.app
+    ;;
+  # the icon on the home screen of the phone
+  icon)
+    xcodebuild build "${P[@]}" -scheme Teep -destination "id=$PHONE"
+    boot "$PHONE"
+    xcrun simctl install "$PHONE" build/dd/Build/Products/Debug-iphonesimulator/Teep.app
+    xcrun simctl launch "$PHONE" com.teepapp.app
+    sleep 12
+    xcrun simctl terminate "$PHONE" com.teepapp.app
+    sleep 4
+    xcrun simctl io "$PHONE" screenshot "$PWD/out"/home.png
+    ;;
+  # certificate and profiles for the three parts, then the signed package. The keys come from Codemagic, never from here
+  sign)
+    [ -n "$CERTIFICATE_PRIVATE_KEY" ] || { echo "CERTIFICATE_PRIVATE_KEY is missing (group: signing)"; return 1; }
+    keychain initialize
+    app-store-connect fetch-signing-files com.teepapp.app --type IOS_APP_STORE --create
+    python3 scripts/package.py profiles
+    keychain add-certificates
+    xcode-project use-profiles --archive-method app-store --custom-export-options '{"testFlightInternalTestingOnly": true}'
+    xcode-project build-ipa --project TeepWatch.xcodeproj --scheme Teep
+    python3 scripts/package.py build/ios/xcarchive/*.xcarchive/Products/Applications/Teep.app
+    ;;
   results)
     cat out/results.txt
     for p in prepare phone pictures measuring tapping; do grep -q "^$p passed" out/results.txt || bad=1; done

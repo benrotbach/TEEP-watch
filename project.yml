@@ -20,8 +20,11 @@ targets:
       path: build/Phone-Info.plist
       properties:
         CFBundleDisplayName: TEEP
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         CFBundleDevelopmentRegion: he
         CFBundleLocalizations: [he]
+        ITSAppUsesNonExemptEncryption: false # only the usual https of the system
         UILaunchScreen: {}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         WKAppBoundDomains: [teepapp.com]
@@ -31,6 +34,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.teepapp.app
         CODE_SIGN_ENTITLEMENTS: Phone/Teep.entitlements
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         TARGETED_DEVICE_FAMILY: "1"
   TeepWatch:
     type: application
@@ -42,6 +46,8 @@ targets:
       path: build/Info.plist
       properties:
         CFBundleDisplayName: TEEP
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         CFBundleDevelopmentRegion: he
         CFBundleLocalizations: [he]
         WKApplication: true
@@ -54,6 +60,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.teepapp.app.watchkitapp
         TARGETED_DEVICE_FAMILY: "4"
         CODE_SIGN_ENTITLEMENTS: Sources/TeepWatch.entitlements
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
   TeepFace:
     type: app-extension
     platform: watchOS
@@ -62,6 +69,8 @@ targets:
       path: build/Face-Info.plist
       properties:
         CFBundleDisplayName: TEEP
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         CFBundleDevelopmentRegion: he
         CFBundleLocalizations: [he]
         NSExtension:

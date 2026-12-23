@@ -43,3 +43,41 @@ workflows:
         script: bash scripts/mac.sh pulse
     artifacts:
       - out/**
+  package:
+    name: Icon and package, not signed
+    instance_type: mac_mini_m2
+    max_build_duration: 25
+    environment:
+      xcode: 26.4
+    scripts:
+      - name: Project and simulators
+        script: bash scripts/mac.sh prepare
+      - name: The package for Apple, without a signature
+        script: bash scripts/mac.sh package
+      - name: The icon on the phone
+        script: bash scripts/mac.sh icon
+    artifacts:
+      - out/**
+  # Needs: an App Store Connect key named "teep" in Codemagic, the secret CERTIFICATE_PRIVATE_KEY in the group "signing",
+  # and at Apple three App IDs, one App Group and the app itself. Steps: docs/testflight.md
+  testflight:
+    name: Send to TestFlight
+    instance_type: mac_mini_m2
+    max_build_duration: 40
+    integrations:
+      app_store_connect: teep
+    environment:
+      xcode: 26.4
+      groups:
+        - signing
+    scripts:
+      - name: Project and simulators
+        script: bash scripts/mac.sh prepare
+      - name: Certificate, profiles and the signed package
+        script: bash scripts/mac.sh sign
+    artifacts:
+      - out/**
+      - build/ios/ipa/*.ipa
+    publishing:
+      app_store_connect:
+        auth: integration
