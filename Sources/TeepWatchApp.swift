@@ -80,15 +80,26 @@ struct TeepWatchApp: App {
 struct MainView: View {
     @EnvironmentObject var store: Store
 
+    private var title: String {
+        let s = store.session
+        if s.finished { return "סיום" }
+        return s.restUntil != nil ? "מנוחה" : "סט \(s.setsDone + 1) מתוך \(s.exercise?.sets ?? 0)"
+    }
+
     var body: some View {
-        Group {
+        ZStack {
             if store.session.finished { DoneView() }
             else if store.session.restUntil != nil { RestView() }
             else { SetView() }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .padding(.bottom, 7)
         .ignoresSafeArea(.container, edges: .bottom)
-        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarLeading) {
+                Text(title).font(.system(size: 15, weight: .semibold)).foregroundStyle(Color.dim).fixedSize()
+            }
+        }
         .foregroundStyle(Color.paper)
         .containerBackground(Color.ink, for: .navigation)
     }

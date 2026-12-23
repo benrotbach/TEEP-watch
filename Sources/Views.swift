@@ -75,7 +75,6 @@ struct SetView: View {
             MainButton(title: "סיימתי סט") { store.finishSet() }.accessibilityIdentifier("finish")
         }
         .padding(.horizontal, 6)
-        .navigationTitle("סט \(s.setsDone + 1) מתוך \(s.exercise?.sets ?? 0)")
         .onAppear { pick(.weight) }
         .onChange(of: crown) { _, v in turn(Int(v.rounded())) }
     }
@@ -123,14 +122,13 @@ struct RestView: View {
             .font(.system(size: 14)).lineLimit(1).minimumScaleFactor(0.75)
             .frame(maxHeight: .infinity)
             HStack(spacing: 8) {
-                small("עוד 30 שנ׳", UnevenRoundedRectangle(bottomLeadingRadius: 40)) { store.session.addRest(30, now: Date()) }
+                small("עוד 30 שנ׳", .leading, UnevenRoundedRectangle(bottomLeadingRadius: 40)) { store.session.addRest(30, now: Date()) }
                     .accessibilityIdentifier("more")
-                small("דילוג", UnevenRoundedRectangle(bottomTrailingRadius: 40)) { store.session.endRest() }
+                small("דילוג", .trailing, UnevenRoundedRectangle(bottomTrailingRadius: 40)) { store.session.endRest() }
                     .accessibilityIdentifier("skip")
             }
         }
         .padding(.horizontal, 6)
-        .navigationTitle("מנוחה")
         .task(id: s.restUntil) {
             guard let end = s.restUntil else { return }
             try? await Task.sleep(for: .seconds(max(0, end.timeIntervalSinceNow)))
@@ -138,10 +136,11 @@ struct RestView: View {
         }
     }
 
-    private func small(_ title: String, _ shape: UnevenRoundedRectangle, _ action: @escaping () -> Void) -> some View {
+    private func small(_ title: String, _ outer: Edge.Set, _ shape: UnevenRoundedRectangle, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(title).font(.system(size: 15, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.8)
-                .frame(maxWidth: .infinity, minHeight: 42)
+                .padding(outer, 10).padding(.horizontal, 3).padding(.bottom, 4)
+                .frame(maxWidth: .infinity, minHeight: 46)
                 .overlay(shape.strokeBorder(Color.dim, lineWidth: 1))
                 .contentShape(shape)
         }
@@ -169,6 +168,5 @@ struct DoneView: View {
             }
         }
         .padding(.horizontal, 6)
-        .navigationTitle("סיום")
     }
 }
