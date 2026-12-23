@@ -48,6 +48,8 @@ final class Meter: NSObject, ObservableObject {
                 read(b)
                 return
             }
+            // a new workout starts from nothing, also after one that was given up
+            pulse = 0; average = 0; highest = 0; calories = 0; distance = 0
             try await health.requestAuthorization(toShare: [HKObjectType.workoutType()],
                                                   read: [HKQuantityType(.heartRate), HKQuantityType(.activeEnergyBurned), HKQuantityType(.distanceWalkingRunning)])
             let kind = HKWorkoutConfiguration()

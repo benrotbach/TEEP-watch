@@ -5,12 +5,12 @@ struct FaceEntry: TimelineEntry { let date: Date; let plan: DayPlan? }
 
 struct FaceTimes: TimelineProvider {
     static let example = DayPlan(v: 1, day: "2026-01-01", title: "אימון כוח", kind: "strength", done: false, rest: 90, ex: [.init(n: "סקוואט", w: 40, r: 8, s: 3)])
-    func placeholder(in: Context) -> FaceEntry { FaceEntry(date: .now, plan: FaceTimes.example) }
+    func placeholder(in _: Context) -> FaceEntry { FaceEntry(date: .now, plan: FaceTimes.example) }
     func getSnapshot(in c: Context, completion: @escaping (FaceEntry) -> Void) {
         completion(FaceEntry(date: .now, plan: c.isPreview ? FaceTimes.example : Today.read(on: .now)))
     }
     /// Now, and an empty face from midnight until the phone tells about the new day.
-    func getTimeline(in: Context, completion: @escaping (Timeline<FaceEntry>) -> Void) {
+    func getTimeline(in _: Context, completion: @escaping (Timeline<FaceEntry>) -> Void) {
         let now = Date(), night = Calendar.current.startOfDay(for: now.addingTimeInterval(26 * 3600))
         let next = Calendar.current.isDate(night, inSameDayAs: now) ? now.addingTimeInterval(24 * 3600) : night
         completion(Timeline(entries: [FaceEntry(date: now, plan: Today.read(on: now)), FaceEntry(date: next, plan: Today.read(on: next))], policy: .atEnd))
