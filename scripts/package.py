@@ -1,6 +1,6 @@
 # Is the package complete? usage: package.py <Teep.app> | package.py profiles
 import glob, os, plistlib, subprocess, sys
-APP = "com.teepapp.app"
+APP = "com.teepapp.teep"
 NEED = {APP: ["healthkit"], APP + ".watchkitapp": ["healthkit", "groups"], APP + ".watchkitapp.face": ["groups"]}
 bad = []
 def ok(what, right):

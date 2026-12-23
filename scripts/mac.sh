@@ -70,7 +70,7 @@ part() {
     test -d $A/Watch/TeepWatch.app
     boot "$PHONE"
     xcrun simctl install "$PHONE" $A
-    xcrun simctl launch "$PHONE" com.teepapp.app
+    xcrun simctl launch "$PHONE" com.teepapp.teep
     sleep 25
     xcrun simctl io "$PHONE" screenshot "$PWD/out"/phone.png
     xcrun simctl shutdown "$PHONE"
@@ -81,7 +81,7 @@ part() {
     xcrun simctl install "$WATCH" build/dd/Build/Products/Debug-watchsimulator/TeepWatch.app
     mkdir -p out/shots
     for s in start set rest next ask done none choose runstart runwork runfast runrest runeasy rundone face; do
-      SIMCTL_CHILD_TEEP_SCREEN=$s xcrun simctl launch --terminate-running-process "$WATCH" com.teepapp.app.watchkitapp
+      SIMCTL_CHILD_TEEP_SCREEN=$s xcrun simctl launch --terminate-running-process "$WATCH" com.teepapp.teep.watchkitapp
       if [ "$s" = start ]; then sleep 15; else sleep 4; fi
       xcrun simctl io "$WATCH" screenshot "$PWD/out"/shots/$s.png
     done
@@ -118,9 +118,9 @@ part() {
     xcodebuild build "${P[@]}" -scheme Teep -destination "id=$PHONE"
     boot "$PHONE"
     xcrun simctl install "$PHONE" build/dd/Build/Products/Debug-iphonesimulator/Teep.app
-    xcrun simctl launch "$PHONE" com.teepapp.app
+    xcrun simctl launch "$PHONE" com.teepapp.teep
     sleep 12
-    xcrun simctl terminate "$PHONE" com.teepapp.app
+    xcrun simctl terminate "$PHONE" com.teepapp.teep
     sleep 4
     xcrun simctl io "$PHONE" screenshot "$PWD/out"/home.png
     ;;
@@ -128,7 +128,7 @@ part() {
   sign)
     [ -n "$CERTIFICATE_PRIVATE_KEY" ] || { echo "CERTIFICATE_PRIVATE_KEY is missing (group: signing)"; return 1; }
     keychain initialize
-    app-store-connect fetch-signing-files com.teepapp.app --type IOS_APP_STORE --create
+    app-store-connect fetch-signing-files com.teepapp.teep --type IOS_APP_STORE --create
     python3 scripts/package.py profiles
     keychain add-certificates
     xcode-project use-profiles --archive-method app-store --custom-export-options '{"testFlightInternalTestingOnly": true}'
