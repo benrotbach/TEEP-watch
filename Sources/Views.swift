@@ -9,7 +9,7 @@ extension Color {
 }
 
 /// Square on top, round at the bottom, so it follows the corners of the watch.
-let footShape = UnevenRoundedRectangle(bottomLeadingRadius: 26, bottomTrailingRadius: 26)
+let footShape = UnevenRoundedRectangle(bottomLeadingRadius: 40, bottomTrailingRadius: 40)
 
 struct MainButton: View {
     let title: String
@@ -123,9 +123,9 @@ struct RestView: View {
             .font(.system(size: 14)).lineLimit(1).minimumScaleFactor(0.75)
             .frame(maxHeight: .infinity)
             HStack(spacing: 8) {
-                small("עוד 30 שנ׳", UnevenRoundedRectangle(bottomLeadingRadius: 26)) { store.session.addRest(30, now: Date()) }
+                small("עוד 30 שנ׳", UnevenRoundedRectangle(bottomLeadingRadius: 40)) { store.session.addRest(30, now: Date()) }
                     .accessibilityIdentifier("more")
-                small("דילוג", UnevenRoundedRectangle(bottomTrailingRadius: 26)) { store.session.endRest() }
+                small("דילוג", UnevenRoundedRectangle(bottomTrailingRadius: 40)) { store.session.endRest() }
                     .accessibilityIdentifier("skip")
             }
         }

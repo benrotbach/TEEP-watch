@@ -52,6 +52,10 @@ final class Store: ObservableObject {
             sets(1)
             s.finishSet(now: now)
             s.restUntil = now.addingTimeInterval(68)
+        case "next":
+            sets(2)
+            s.finishSet(now: now)
+            s.restUntil = now.addingTimeInterval(68)
         case "done": sets(12)
         default: s.started = now
         }
@@ -82,6 +86,9 @@ struct MainView: View {
             else if store.session.restUntil != nil { RestView() }
             else { SetView() }
         }
+        .padding(.bottom, 7)
+        .ignoresSafeArea(.container, edges: .bottom)
+        .navigationBarTitleDisplayMode(.inline)
         .foregroundStyle(Color.paper)
         .containerBackground(Color.ink, for: .navigation)
     }
