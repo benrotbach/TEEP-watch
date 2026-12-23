@@ -43,6 +43,30 @@ workflows:
         script: bash scripts/mac.sh pulse
     artifacts:
       - out/**
+  tap:
+    name: Phone page and tapping
+    instance_type: mac_mini_m2
+    max_build_duration: 30
+    environment:
+      xcode: 26.4
+    scripts:
+      - name: Project and simulators
+        script: bash scripts/mac.sh prepare
+      - name: Does it compile
+        script: bash scripts/mac.sh compile
+      - name: Tapping
+        ignore_failure: true
+        script: bash scripts/mac.sh tapping
+      - name: The whole workout, five times
+        ignore_failure: true
+        script: bash scripts/mac.sh again
+      - name: iPhone app and its page
+        ignore_failure: true
+        script: bash scripts/mac.sh phone
+      - name: Results
+        script: cat out/results.txt; ! grep failed out/results.txt
+    artifacts:
+      - out/**
   package:
     name: Icon and package, not signed
     instance_type: mac_mini_m2

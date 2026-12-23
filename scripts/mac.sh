@@ -25,7 +25,7 @@ run_test() { # name, test class
   rm -rf build/$1.xcresult
   local code=0
   boot "$WATCH"
-  xcodebuild test "${P[@]}" -scheme TeepWatch -destination "id=$WATCH" -only-testing:TeepWatchUITests/$2 -resultBundlePath build/$1.xcresult || code=$?
+  xcodebuild test "${P[@]}" -scheme TeepWatch -destination "id=$WATCH" -only-testing:TeepWatchUITests/$2 "${@:3}" -resultBundlePath build/$1.xcresult || code=$?
   mkdir -p out/seen-$1
   xcrun xcresulttool export attachments --path build/$1.xcresult --output-path out/seen-$1 || true
   xcrun xcresulttool get test-results tests --path build/$1.xcresult > build/$1.json || true
@@ -37,6 +37,9 @@ def walk(n):
     for c in n.get("children", []): walk(c)
 for n in json.load(open(sys.argv[1]))["testNodes"]: walk(n)
 PY
+  # did the app fall?
+  find "$HOME/Library/Logs/DiagnosticReports" -name "Teep*" -newer build/env -exec cp {} out/seen-$1/ \; 2>/dev/null || true
+  find out/seen-$1 -name "Teep*.ips" | while read -r f; do echo "THE APP FELL: $f"; done
   return $code
 }
 
@@ -113,6 +116,8 @@ part() {
     [ $bad = 0 ]
     ;;
   tapping) run_test tapping FlowTests ;;
+  # the whole workout, five times: does it ever stop in the middle?
+  again) run_test again FlowTests/testWholeWorkout -test-iterations 5 ;;
   # the package as it goes to Apple, only without a signature
   package)
     xcodebuild archive -project TeepWatch.xcodeproj -scheme Teep -destination generic/platform=iOS -archivePath build/plain.xcarchive -derivedDataPath build/ddr CODE_SIGNING_ALLOWED=NO -quiet > build/package.log 2>&1 || {

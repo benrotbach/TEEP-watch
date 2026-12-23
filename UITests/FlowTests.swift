@@ -12,10 +12,10 @@ final class FlowTests: XCTestCase {
         XCTAssertTrue(app.buttons["finish"].waitForExistence(timeout: 10))
         app.buttons["reps"].tap()
         for i in 1...12 {
-            XCTAssertTrue(app.buttons["finish"].waitForExistence(timeout: 10), "set \(i)")
+            XCTAssertTrue(app.buttons["finish"].waitForExistence(timeout: 10), "set \(i), the app is in state \(app.state.rawValue)")
             app.buttons["finish"].tap()
             if i < 12 {
-                XCTAssertTrue(app.buttons["skip"].waitForExistence(timeout: 10), "rest after set \(i)")
+                XCTAssertTrue(app.buttons["skip"].waitForExistence(timeout: 10), "rest after set \(i), the app is in state \(app.state.rawValue)")
                 if i == 1 { app.buttons["more"].tap() }
                 if i % 3 == 0 {
                     XCTAssertTrue(app.buttons["effort1"].waitForExistence(timeout: 5), "question after set \(i)")
@@ -40,12 +40,17 @@ final class FlowTests: XCTestCase {
         app.buttons["menu"].firstMatch.tap()
         XCTAssertTrue(app.buttons["addSet"].waitForExistence(timeout: 10), app.debugDescription)
         app.buttons["addSet"].tap()
-        XCTAssertTrue(app.staticTexts["לחיצת חזה במכונה · 4 סטים"].waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertTrue(sets(app, 4), app.debugDescription)
         app.buttons["dropSet"].tap()
-        XCTAssertTrue(app.staticTexts["לחיצת חזה במכונה · 3 סטים"].waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertTrue(sets(app, 3), app.debugDescription)
         XCTAssertTrue(app.buttons["endNow"].isHittable, app.debugDescription)
         app.buttons["skipExercise"].tap()
         XCTAssertTrue(app.staticTexts["חתירה בכבל בישיבה"].waitForExistence(timeout: 10), app.debugDescription)
+    }
+
+    /// The name in the line carries marks of direction that cannot be seen, so only its end is compared.
+    private func sets(_ app: XCUIApplication, _ n: Int) -> Bool {
+        app.staticTexts.matching(NSPredicate(format: "identifier == 'setsNow' AND label ENDSWITH %@", "· \(n) סטים")).firstMatch.waitForExistence(timeout: 5)
     }
 
     func testWholeRun() {
