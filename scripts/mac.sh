@@ -1,0 +1,100 @@
+#!/bin/bash
+# One part of the checks: prepare, phone, pictures, measuring, tapping, results
+set -eo pipefail
+cd "$(dirname "$0")/.."
+mkdir -p build out
+[ -f build/env ] && . build/env
+P=(-project TeepWatch.xcodeproj -derivedDataPath build/dd CODE_SIGN_IDENTITY=- -quiet)
+
+pick() { # system, word in the name, preferred word
+  python3 - "$@" <<'PY'
+import json, sys
+system, word, best = sys.argv[1:]
+d = json.load(open("build/devices.json"))["devices"]
+key = lambda r: [int(x) for x in r.rsplit(system + "-", 1)[1].split("-")]
+found = [(key(r), best in x["name"], x["name"], x["udid"]) for r, l in d.items() if "." + system + "-" in r for x in l if word in x["name"]]
+if not found: sys.exit("no simulator: " + word)
+v, _, name, udid = max(found)
+print(name, v, file=sys.stderr)
+print(udid)
+PY
+}
+boot() { xcrun simctl boot "$1" 2>/dev/null || true; xcrun simctl bootstatus "$1" -b; }
+
+run_test() { # name, test class
+  rm -rf build/$1.xcresult
+  local code=0
+  boot "$WATCH"
+  xcodebuild test "${P[@]}" -scheme TeepWatch -destination "id=$WATCH" -only-testing:TeepWatchUITests/$2 -resultBundlePath build/$1.xcresult || code=$?
+  mkdir -p out/seen-$1
+  xcrun xcresulttool export attachments --path build/$1.xcresult --output-path out/seen-$1 || true
+  xcrun xcresulttool get test-results tests --path build/$1.xcresult > build/$1.json || true
+  python3 - build/$1.json <<'PY' || true
+import json, sys
+def walk(n):
+    if n.get("nodeType") == "Test Case": print(n["name"], n.get("result"))
+    if n.get("nodeType") == "Failure Message": print(n["name"][:6000])
+    for c in n.get("children", []): walk(c)
+for n in json.load(open(sys.argv[1]))["testNodes"]: walk(n)
+PY
+  return $code
+}
+
+part() {
+  case $1 in
+  prepare)
+    xcodebuild -version
+    curl -fsSL -o build/xcodegen.zip https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip
+    echo "85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b  build/xcodegen.zip" | shasum -a 256 -c
+    unzip -qo build/xcodegen.zip -d build
+    build/xcodegen/bin/xcodegen generate
+    xcrun simctl list devices available -j > build/devices.json
+    WATCH=$(pick watchOS Ultra Ultra)
+    PHONE=$(pick iOS iPhone "Pro Max")
+    printf 'WATCH=%s\nPHONE=%s\n' "$WATCH" "$PHONE" > build/env
+    G="$HOME/Library/Developer/CoreSimulator/Devices/$WATCH/data/Library/Preferences"
+    mkdir -p "$G"
+    defaults write "$G/.GlobalPreferences.plist" AppleLanguages -array he
+    defaults write "$G/.GlobalPreferences.plist" AppleLocale he_IL
+    ;;
+  phone)
+    xcodebuild build "${P[@]}" -scheme Teep -destination "id=$PHONE"
+    A=build/dd/Build/Products/Debug-iphonesimulator/Teep.app
+    test -d $A/Watch/TeepWatch.app
+    boot "$PHONE"
+    xcrun simctl install "$PHONE" $A
+    xcrun simctl launch "$PHONE" com.teepapp.app
+    sleep 25
+    xcrun simctl io "$PHONE" screenshot out/phone.png
+    xcrun simctl shutdown "$PHONE"
+    ;;
+  pictures)
+    xcodebuild build "${P[@]}" -scheme TeepWatch -destination "id=$WATCH"
+    boot "$WATCH"
+    xcrun simctl install "$WATCH" build/dd/Build/Products/Debug-watchsimulator/TeepWatch.app
+    mkdir -p out/shots
+    for s in start set rest next ask done none choose; do
+      SIMCTL_CHILD_TEEP_SCREEN=$s xcrun simctl launch --terminate-running-process "$WATCH" com.teepapp.app.watchkitapp
+      if [ "$s" = start ]; then sleep 15; else sleep 4; fi
+      xcrun simctl io "$WATCH" screenshot out/shots/$s.png
+    done
+    ;;
+  measuring) run_test measuring MeasureTests ;;
+  tapping) run_test tapping FlowTests ;;
+  results)
+    cat out/results.txt
+    for p in prepare phone pictures measuring tapping; do grep -q "^$p passed" out/results.txt || bad=1; done
+    [ -z "$bad" ]
+    ;;
+  *) echo "unknown part: $1"; return 2 ;;
+  esac
+}
+
+if [ "$1" = results ]; then part results; exit; fi
+# a part of its own shell, so that set -e holds inside it
+if [ -z "$INNER" ]; then
+  code=0; INNER=1 bash "$0" "$1" 2>&1 | tee out/$1.log || code=$?
+  [ $code = 0 ] && echo "$1 passed" >> out/results.txt || echo "$1 failed ($code)" >> out/results.txt
+  exit $code
+fi
+part "$1"

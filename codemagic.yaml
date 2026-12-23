@@ -1,0 +1,28 @@
+# The same checks as .github/workflows/build.yml, on one Mac of another service, for when GitHub has none free.
+# Started by hand only: the free minutes are few
+workflows:
+  check:
+    name: Build and test
+    instance_type: mac_mini_m2
+    max_build_duration: 60
+    environment:
+      xcode: 26.4
+    scripts:
+      - name: Project and simulators
+        script: bash scripts/mac.sh prepare
+      - name: iPhone app, with the watch app inside
+        ignore_failure: true
+        script: bash scripts/mac.sh phone
+      - name: Watch pictures
+        ignore_failure: true
+        script: bash scripts/mac.sh pictures
+      - name: The pulse arrives
+        ignore_failure: true
+        script: bash scripts/mac.sh measuring
+      - name: A whole workout by tapping
+        ignore_failure: true
+        script: bash scripts/mac.sh tapping
+      - name: Results
+        script: bash scripts/mac.sh results
+    artifacts:
+      - out/**
