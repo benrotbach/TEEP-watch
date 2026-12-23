@@ -79,7 +79,12 @@ part() {
       xcrun simctl io "$WATCH" screenshot "$PWD/out"/shots/$s.png
     done
     ;;
-  measuring) run_test measuring MeasureTests ;;
+  measuring)
+    local code=0
+    run_test measuring MeasureTests || code=$?
+    grep -rh "PULSE asked" out/seen-measuring | cut -c1-400 || true
+    return $code
+    ;;
   # three times on a clean watch, and once more when the permission is already there
   pulse)
     local bad=0 i
@@ -89,7 +94,7 @@ part() {
         xcrun simctl erase "$WATCH"
       fi
       if run_test pulse$i MeasureTests > out/pulse$i.log 2>&1; then echo "PULSE RUN $i passed"; else echo "PULSE RUN $i failed"; bad=1; fi
-      grep -h "PULSE asked\|trace: " out/pulse$i.log | cut -c1-400 || true
+      grep -rh "PULSE asked" out/seen-pulse$i | cut -c1-400 || true
     done
     [ $bad = 0 ]
     ;;

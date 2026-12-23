@@ -91,7 +91,7 @@ final class MeasureTests: XCTestCase {
         // Apple's permission window belongs to the watch's own process (Carousel), so its buttons are looked for there:
         // review, then for writing and again for reading: allow everything, scroll down and go on.
         let system = XCUIApplication(bundleIdentifier: "com.apple.Carousel")
-        let review = system.buttons["Review"].firstMatch
+        let review = system.buttons["UIA.Health.WatchAuthSheet.ReviewButton"].firstMatch // by its id: the word changes with the language
         // "Next" after writing, "Done" after reading: a cell of the list, not a button.
         let goOn = system.cells["UIA.Health.WatchAuthSheet.ConfigureCell.Button"].firstMatch
         let all = system.cells["UIA.Health.WatchAuthSheet.SwitchCellALL_REQUESTED_DATA"].firstMatch
@@ -119,6 +119,10 @@ final class MeasureTests: XCTestCase {
         let came = arrived(90)
         look()
         print("PULSE asked=\(asked) came=\(came) after \(Int(Date().timeIntervalSince(start))) s, label=\(pulse.label), trace=\(pulse.value ?? "")")
+        let note = XCTAttachment(string: "PULSE asked=\(asked) came=\(came) after \(Int(Date().timeIntervalSince(start))) s, label=\(pulse.label), trace: \(pulse.value ?? "")")
+        note.name = "note"
+        note.lifetime = .keepAlways
+        add(note)
         if came { return }
         XCTFail("no pulse. trace: \(pulse.value ?? "") On the screen: " + app.debugDescription + "\nSystem: " + system.debugDescription)
     }
