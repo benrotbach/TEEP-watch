@@ -22,7 +22,7 @@ jobs:
       - name: Rules of the workout
         run: |
           mkdir -p build
-          swiftc Shared/Messages.swift Shared/Today.swift Shared/Morning.swift Sources/Session.swift Sources/RunSession.swift Tests/main.swift -o build/rules
+          swiftc Shared/Messages.swift Shared/Today.swift Shared/Morning.swift Shared/Runs.swift Sources/Session.swift Sources/RunSession.swift Tests/main.swift -o build/rules
           build/rules
   watch:
     if: github.event_name == 'workflow_dispatch' # the Mac checks run on Codemagic (codemagic.yaml); here only by hand

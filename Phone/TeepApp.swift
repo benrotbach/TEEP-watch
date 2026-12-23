@@ -45,8 +45,8 @@ final class Page: NSObject, ObservableObject {
     let view: WKWebView
     private var busy = false
     private var waiting = false
-    private let morning = MorningReader()
-    /// The page has a plan, so the morning numbers have a use.
+    private let health = HealthReader()
+    /// The page has a plan, so the numbers from Health have a use.
     private var hasPlan = false
     private var reading = false
 
@@ -76,18 +76,25 @@ final class Page: NSObject, ObservableObject {
     func refresh() {
         view.evaluateJavaScript("window.teepWatchOut&&window.teepWatchOut();0")
         deliver()
-        giveMorning()
+        giveHealth()
     }
 
-    /// The page only fills in what is still empty, so what the person typed always stays.
-    private func giveMorning() {
+    /// The page only fills in what is still empty, so what the person typed always stays. A run it already has is not added again.
+    private func giveHealth() {
         guard hasPlan, !reading else { return }
         reading = true
         Task {
             defer { reading = false }
-            guard let m = await morning.read(), let d = try? JSONEncoder().encode(m), let text = String(data: d, encoding: .utf8) else { return }
-            _ = try? await view.callAsyncJavaScript("return window.teepMorningIn?window.teepMorningIn(JSON.parse(text)):'later'", arguments: ["text": text], contentWorld: .page)
+            guard await health.ask() else { return }
+            if let m = await health.read() { await hand(m, to: "teepMorningIn") }
+            let r = await health.runs()
+            if !r.runs.isEmpty { await hand(r, to: "teepRunsIn") }
         }
+    }
+
+    private func hand(_ m: some Encodable, to door: String) async {
+        guard view.url?.host == Page.host, let d = try? JSONEncoder().encode(m), let text = String(data: d, encoding: .utf8) else { return }
+        _ = try? await view.callAsyncJavaScript("return window[door]?window[door](JSON.parse(text)):'later'", arguments: ["text": text, "door": door], contentWorld: .page)
     }
 
     /// A workout leaves the phone's inbox only after the page has answered.
@@ -124,7 +131,7 @@ extension Page: WKScriptMessageHandler {
               let d = (m.body as? String)?.data(using: .utf8), DayPlan.read(d) != nil else { return }
         WatchLink.shared.send(plan: d)
         deliver()
-        if !hasPlan { hasPlan = true; giveMorning() }
+        if !hasPlan { hasPlan = true; giveHealth() }
     }
 }
 

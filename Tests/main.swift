@@ -179,6 +179,14 @@ check(Today.read(on: noon, tz, from: shelf)?.title == "אינטרוולים", "t
 check(Today.read(on: noon.addingTimeInterval(86_400), tz, from: shelf) == nil, "and nothing the day after")
 shelf.removePersistentDomain(forName: "teep-tests")
 check(planLine(runDay) == "2 חזרות של 400 מ׳" && planLine(day) == "3 תרגילים · 4 סטים", "one line for each kind of day")
+// The runs that Health has
+var utc = Calendar(identifier: .gregorian); utc.timeZone = TimeZone(identifier: "UTC")!
+let runID = UUID(uuidString: "E621E1F8-C36C-495A-93FC-0C247A3E6E5F")!, early = Date(timeIntervalSince1970: 1_767_251_105)
+let hr1 = HealthRun(id: runID, start: early, meters: 5012.4, seconds: 1799.6, pulse: 151.4, top: 999, calendar: utc)
+check(hr1?.id == "e621e1f8c36c495a93fc0c24" && hr1?.at == "2026-01-01T07:05:05" && hr1?.m == 5012 && hr1?.t == 1800 && hr1?.hr == 151 && hr1?.top == nil, "a run from Health in plain numbers")
+check(HealthRun(id: runID, start: early, meters: 90, seconds: 600, pulse: nil, top: nil) == nil && HealthRun(id: runID, start: early, meters: 5000, seconds: 20, pulse: nil, top: nil) == nil, "a run started by mistake is left out")
+check(HealthRun.ours("com.teepapp.teep.watchkitapp") && !HealthRun.ours("com.apple.health.1234") && !HealthRun.ours("com.teepapp.teeper"), "TEEP's own runs are known")
+
 // The morning
 func night(_ a: Double, _ b: Double) -> DateInterval { DateInterval(start: at(a * 3600), end: at(b * 3600)) }
 check(Morning.union([night(0, 3), night(2, 5), night(6, 7), night(6.2, 6.5)]) == 6 * 3600, "the same minute from two sources counts once")

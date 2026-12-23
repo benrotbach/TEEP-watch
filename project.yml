@@ -28,7 +28,7 @@ targets:
         UILaunchScreen: {}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         WKAppBoundDomains: [teepapp.com]
-        NSHealthShareUsageDescription: "כדי למלא לבד את בדיקת הבוקר: דופק במנוחה ושינה. הנתונים נשארים במכשיר שלך."
+        NSHealthShareUsageDescription: "כדי למלא לבד את בדיקת הבוקר (דופק במנוחה ושינה) ואת הריצות שלך (מרחק, זמן ודופק). הנתונים נשארים במכשיר שלך."
         NSHealthUpdateUsageDescription: "TEEP באייפון רק קוראת, ולא כותבת כלום."
     settings:
       base:
