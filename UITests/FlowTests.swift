@@ -31,6 +31,21 @@ final class FlowTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["נשמר בשעון"].waitForExistence(timeout: 5))
     }
 
+    func testWholeRun() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["TEEP_SCREEN"] = "runflow"
+        app.launch()
+        XCTAssertTrue(app.buttons["begin"].waitForExistence(timeout: 30))
+        app.buttons["begin"].tap()
+        // the warm up of five seconds ends by itself, the work by a press, the cool down by itself again
+        XCTAssertTrue(app.staticTexts["עבודה 1 מתוך 1"].waitForExistence(timeout: 20), app.debugDescription)
+        app.buttons["nextStep"].tap()
+        XCTAssertTrue(app.staticTexts["done"].waitForExistence(timeout: 20), app.debugDescription)
+        app.buttons["save"].tap()
+        XCTAssertTrue(app.staticTexts["נשמר בשעון"].waitForExistence(timeout: 5))
+    }
+
     func testEndingEarly() {
         continueAfterFailure = false
         let app = XCUIApplication()

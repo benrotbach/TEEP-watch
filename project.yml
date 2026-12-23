@@ -42,7 +42,7 @@ targets:
         WKApplication: true
         WKCompanionAppBundleIdentifier: com.teepapp.app
         WKBackgroundModes: [workout-processing]
-        NSHealthShareUsageDescription: "כדי להראות דופק וקלוריות בזמן האימון. הנתונים נשארים אצלך."
+        NSHealthShareUsageDescription: "כדי להראות דופק, קלוריות ומרחק בזמן האימון. הנתונים נשארים אצלך."
         NSHealthUpdateUsageDescription: "כדי לשמור את האימון באפליקציית הבריאות שלך."
     settings:
       base:

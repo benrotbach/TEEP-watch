@@ -66,6 +66,74 @@ check(Session(plan: Session.sample, started: t0).day.isEmpty, "the invented work
 for (what, bad) in [("another version", fromPage.replacingOccurrences(of: "\"v\":1", with: "\"v\":2")), ("negative weight", fromPage.replacingOccurrences(of: "\"w\":60", with: "\"w\":-60")), ("not JSON", "hello")] {
     check(DayPlan.read(Data(bad.utf8)) == nil, "refused: " + what)
 }
+// Runs
+let runPage = #"{"v":1,"day":"2026-12-20","title":"אינטרוולים","kind":"run","done":false,"rest":90,"ex":[],"run":[{"n":"חימום","t":600,"hr":140},{"n":"עבודה","m":400,"lo":290,"hi":300,"i":1,"of":2},{"n":"התאוששות","t":90,"i":1,"of":2},{"n":"עבודה","m":400,"lo":290,"hi":300,"i":2,"of":2},{"n":"קירור","t":300}]}"#
+let runDay = DayPlan.read(Data(runPage.utf8))!
+check(runDay.run?.count == 5 && day.run == nil, "the steps of a run are read, a strength day has none")
+for (what, a, b) in [("a step with no length", "\"t\":600,", ""), ("a step with both", "\"m\":400,", "\"m\":400,\"t\":9,"), ("half a range", ",\"hi\":300", ""), ("a turned range", "\"lo\":290", "\"lo\":390"), ("pulse 300", "\"hr\":140", "\"hr\":300")] {
+    let t = runPage.replacingOccurrences(of: a, with: b)
+    check(t != runPage && DayPlan.read(Data(t.utf8)) == nil, "refused: " + what)
+}
+func at(_ s: Double) -> Date { t0.addingTimeInterval(s) }
+/// Runs on by `secs` seconds at a pace, and gives back what the watch said and when.
+func go(_ r: inout RunSession, _ secs: Int, pace: Double, pulse: Int = 120, clock: inout Double) -> [(Double, RunSession.Event)] {
+    var said: [(Double, RunSession.Event)] = []
+    for _ in 0..<secs {
+        clock += 1
+        if let e = r.tick(now: at(clock), distance: r.distance + 1000 / pace, pulse: pulse) { said.append((clock, e)) }
+    }
+    return said
+}
+var r = RunSession(steps: runDay.run!, day: "2026-12-20", started: t0), c = 0.0
+check(r.tick(now: at(5), distance: 50, pulse: 100) == nil && r.distance == 0, "nothing counts before the start")
+r.begin(now: t0)
+var said = go(&r, 600, pace: 400, clock: &c)
+check(said.count == 1 && said[0] == (600, .next) && r.index == 1, "the warm up ends after ten minutes")
+check(abs(r.distance - 1500) < 1 && abs(r.stepFrom - 1500) < 1, "the work begins where the warm up ended")
+said = go(&r, 117, pace: 295, clock: &c)
+check(said.isEmpty && r.left(now: at(c)) < 5 && r.off == nil, "in the range: silence")
+check(abs((r.pace(now: at(c)) ?? 0) - 295) < 1, "the pace is right")
+said = go(&r, 3, pace: 295, clock: &c)
+check(said.map(\.1) == [.next] && abs(r.stepFrom - 1900) < 1, "the work ends after 400 meters, to the meter")
+check(r.pace(now: at(c)) == nil, "the pace starts again with each step")
+said = go(&r, 90, pace: 600, clock: &c)
+check(said.map(\.1) == [.next] && r.step?.i == 2, "the recovery ends after 90 seconds")
+said = go(&r, 45, pace: 260, clock: &c)
+check(said.map(\.1) == [.tooFast] && r.off == .fast, "too fast: said once, and not in the first 20 seconds")
+said = go(&r, 25, pace: 260, clock: &c)
+check(said.map(\.1) == [.tooFast], "still too fast: said again after 20 seconds")
+var slow = RunSession(steps: [RunStep(n: "עבודה", m: 3000, lo: 290, hi: 300)], started: t0), c2 = 0.0
+slow.begin(now: t0)
+said = go(&slow, 60, pace: 303, clock: &c2)
+check(said.isEmpty, "three seconds outside the range is only GPS noise")
+said = go(&slow, 60, pace: 340, clock: &c2)
+check(said.first?.1 == .tooSlow && said.count <= 3, "too slow is said too")
+said = go(&slow, 60, pace: 295, clock: &c2)
+check(said.count <= 1 && slow.off == nil, "back in the range: silence again")
+var hot = RunSession(steps: [RunStep(n: "ריצה", m: 5000, hr: 150)], started: t0), c3 = 0.0
+hot.begin(now: t0)
+said = go(&hot, 100, pace: 400, pulse: 160, clock: &c3)
+check(said.map(\.1) == [.highPulse, .highPulse], "a high pulse is said once a minute")
+check(hot.tick(now: at(c3 + 1), distance: 0, pulse: 120) == nil && hot.distance > 200, "the distance never goes back")
+r.skip(now: at(c))
+check(r.step?.n == "קירור", "a step can be ended with a press")
+said = go(&r, 300, pace: 420, clock: &c)
+check(said.map(\.1) == [.finished] && r.finished && r.step == nil, "the run ends with its last step")
+let ran = r.result(pulse: 141, highest: 170)!
+check(ran.sets.isEmpty && ran.run!.laps.count == 5 && ran.run!.laps[1] == .init(n: "עבודה", m: 400, t: 118) && ran.run!.hr == 141, "the result carries every step")
+check(abs(ran.run!.laps.reduce(0) { $0 + $1.m } - ran.run!.m) <= 3 && abs(ran.run!.laps.reduce(0) { $0 + $1.t } - ran.run!.t) <= 3, "the steps add up to the whole run")
+var gap = RunSession(steps: runDay.run!, day: "x", started: t0)
+gap.begin(now: t0)
+check(gap.tick(now: at(605), distance: 1500, pulse: 0) == .next && gap.stepAt == at(600), "a late look does not make the warm up longer")
+gap.end(now: at(630))
+check(gap.finished && gap.laps.count == 2 && gap.result(pulse: 0, highest: 0)?.run?.hr == nil, "ending early keeps what was run")
+var none = RunSession(steps: runDay.run!, day: "x", started: t0)
+none.begin(now: t0); none.end(now: at(30))
+check(none.result(pulse: 0, highest: 0) == nil, "a run that did not happen is not sent")
+let runCopy = try JSONDecoder().decode(RunSession.self, from: JSONEncoder().encode(r))
+check(runCopy == r, "a run is saved and loaded")
+check(try JSONDecoder().decode(WorkoutResult.self, from: JSONEncoder().encode(ran)) == ran, "the result survives the way")
+check(paceText(295) == "4:55" && metersText(400) == "400 מ׳" && metersText(6000) == "6 ק״מ" && metersText(1240) == "1.24 ק״מ", "pace and distance text")
 var tz = Calendar(identifier: .gregorian); tz.timeZone = TimeZone(identifier: "Asia/Jerusalem")!
 check(dayText(Date(timeIntervalSince1970: 1_798_063_200), tz) == "2026-12-24", "the day goes by the local clock")
 print(failed == 0 ? "ALL PASSED" : "\(failed) FAILED")

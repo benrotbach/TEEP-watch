@@ -46,7 +46,9 @@ struct NumberBox: View {
 struct PulseLine: View {
     @EnvironmentObject var store: Store
     @EnvironmentObject var meter: Meter
+    var since: Date?
     var body: some View {
+        let from = since ?? store.session.started
         HStack(spacing: 14) {
             HStack(spacing: 4) {
                 Image(systemName: "heart.fill").font(.system(size: 12)).foregroundStyle(Color.lime)
@@ -58,8 +60,8 @@ struct PulseLine: View {
             #if DEBUG
             .accessibilityValue(meter.trace + (meter.problem.map { " problem: " + $0 } ?? ""))
             #endif
-            TimelineView(.periodic(from: store.session.started, by: 1)) { t in
-                Text(clockText(max(0, t.date.timeIntervalSince(store.session.started).rounded(.down))))
+            TimelineView(.periodic(from: from, by: 1)) { t in
+                Text(clockText(max(0, t.date.timeIntervalSince(from).rounded(.down))))
             }
         }
         .font(.system(size: 15, weight: .semibold)).monospacedDigit()
@@ -70,11 +72,13 @@ struct StartView: View {
     @EnvironmentObject var store: Store
     private var title: String {
         if let p = store.plan { return p.title }
+        if store.run != nil { return "ריצה" }
         return store.session.plan.isEmpty ? "עוד אין אימון" : "אימון כוח"
     }
     private var line: String {
         let s = store.session
         if store.plan?.done == true { return "כבר בוצע היום" }
+        if let r = store.run { return runLine(r.steps) }
         if !s.plan.isEmpty { return "\(s.plan.count) תרגילים · \(s.totalSets) סטים" }
         switch store.plan?.kind {
         case "rest": return "היום נחים"
@@ -82,8 +86,12 @@ struct StartView: View {
         case nil: return "פותחים את TEEP באייפון, והאימון של היום יגיע לכאן"
         }
     }
+    private func runLine(_ l: [RunStep]) -> String {
+        if let r = l.first(where: { $0.i != nil && $0.m != nil }), let m = r.m, let n = r.of { return "\(n) חזרות של \(metersText(m))" }
+        if let m = l.max(by: { ($0.m ?? 0) < ($1.m ?? 0) })?.m { return metersText(m) }
+        return "\(l.count) שלבים"
+    }
     var body: some View {
-        let s = store.session
         VStack(spacing: 6) {
             VStack(spacing: 4) {
                 Text(title).font(.system(size: 25, weight: .heavy)).lineLimit(2).minimumScaleFactor(0.7)
@@ -106,7 +114,7 @@ struct StopView: View {
         let s = store.session
         VStack(spacing: 8) {
             Text("לסיים את האימון?").font(.system(size: 19, weight: .heavy))
-            Text(s.logs.isEmpty ? "עוד אין סטים, אז לא יישמר כלום" : "\(s.logs.count) מתוך \(s.totalSets) סטים. מה שעשית נשמר")
+            Text(store.run != nil ? "מה שרצת עד עכשיו נשמר" : s.logs.isEmpty ? "עוד אין סטים, אז לא יישמר כלום" : "\(s.logs.count) מתוך \(s.totalSets) סטים. מה שעשית נשמר")
                 .font(.system(size: 14)).multilineTextAlignment(.center)
             Button { dismiss(); store.endNow() } label: {
                 Text("לסיים עכשיו").font(.system(size: 16, weight: .semibold)).frame(maxWidth: .infinity, minHeight: 44)
@@ -189,13 +197,7 @@ struct RestView: View {
                 VStack(spacing: 4) {
                     Text(clockText(s.restLeft(now: t.date))).font(.system(size: s.asking == nil ? 60 : 40, weight: .heavy)).monospacedDigit()
                         .minimumScaleFactor(0.6).lineLimit(1).accessibilityIdentifier("clock")
-                    GeometryReader { g in
-                        ZStack(alignment: .leading) {
-                            Color.line
-                            Color.lime.frame(width: g.size.width * s.restShare(now: t.date))
-                        }
-                    }
-                    .frame(height: 6)
+                    Bar(share: s.restShare(now: t.date))
                 }
             }
             PulseLine()

@@ -6,6 +6,9 @@ final class Store: ObservableObject {
     static let shared = Store()
 
     @Published var session: Session { didSet { save(); report() } }
+    /// The run of today, when today is a run.
+    @Published private(set) var run: RunSession?
+    private var clock: Task<Void, Never>?
     /// What TEEP on the phone said last, if it is about today.
     @Published private(set) var plan: DayPlan?
     private let link = PhoneLink()
@@ -21,6 +24,7 @@ final class Store: ObservableObject {
         if let screen = env["TEEP_SCREEN"] {
             keep = false
             session = Store.staged(screen, now: now)
+            run = Store.stagedRun(screen, now: now)
             return
         }
         // For the test of the measuring: the invented workout, but with everything real around it.
@@ -37,9 +41,11 @@ final class Store: ObservableObject {
             session = Session(plan: [], started: now)
         }
         if let d = UserDefaults.standard.data(forKey: "plan") { plan = DayPlan.read(d) }
+        if let d = UserDefaults.standard.data(forKey: "run") { run = try? JSONDecoder().decode(RunSession.self, from: d) }
         refresh()
         link.start { [weak self] in self?.receive($0) }
-        if session.begun && !session.finished { measure() }
+        if let r = run, r.begun { if !r.finished { measure(); tickOn() } }
+        else if session.begun && !session.finished { measure() }
     }
 
     private func save() {
@@ -57,6 +63,13 @@ final class Store: ObservableObject {
     func refresh(now: Date = Date()) {
         guard keep else { return }
         let today = dayText(now)
+        if let r = run, r.begun {
+            let over = r.finished || now.timeIntervalSince(r.stepAt) > 3 * 3600
+            guard over, dayText(r.started) != today else { return }
+            if !r.finished { finishRun(now: r.stepAt) }
+            run = nil
+            saved = false
+        }
         if session.begun {
             let last = session.logs.last?.at ?? session.started
             let over = session.finished || now.timeIntervalSince(last) > 3 * 3600
@@ -66,6 +79,10 @@ final class Store: ObservableObject {
             saved = false
         }
         if plan?.day != today { plan = nil }
+        let steps = plan?.kind == "run" ? plan?.run ?? [] : []
+        if steps.isEmpty { run = nil }
+        else if run?.steps != steps || run?.day != today { run = RunSession(steps: steps, day: today, started: now) }
+        keepRun()
         let next = plan.map { Session($0, started: now) } ?? Session(plan: [], started: now)
         if session.begun || session.plan != next.plan || session.day != next.day || session.rest != next.rest { session = next }
     }
@@ -77,15 +94,89 @@ final class Store: ObservableObject {
         session.sent = true
     }
 
-    var canBegin: Bool { !session.begun && !session.plan.isEmpty && plan?.done != true }
+    var canBegin: Bool { if let r = run { return !r.begun && plan?.done != true }; return !session.begun && !session.plan.isEmpty && plan?.done != true }
 
     private func measure() {
-        let from = session.started
-        Task { await meter.start(at: from) }
+        let running = run != nil
+        Task { await meter.start(running: running) }
+    }
+
+    // MARK: runs
+
+    private func keepRun() {
+        guard keep else { return }
+        UserDefaults.standard.set(run.flatMap { try? JSONEncoder().encode($0) }, forKey: "run")
+    }
+
+    /// Looks at the run once a second. The workout recording keeps the app awake for it.
+    private func tickOn() {
+        clock?.cancel()
+        clock = Task { [weak self] in
+            var n = 0
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(1))
+                guard let self, !Task.isCancelled, self.tick() else { return }
+                n += 1
+                if n % 10 == 0 { self.keepRun() }
+            }
+        }
+    }
+
+    private func tick() -> Bool {
+        guard var r = run, r.begun, !r.finished else { return false }
+        let e = r.tick(now: Date(), distance: meter.distance, pulse: meter.pulse)
+        run = r
+        switch e {
+        case .next: buzz(.notification); keepRun()
+        case .finished: finishRun(now: Date())
+        case .tooFast, .highPulse: buzz(.directionDown)
+        case .tooSlow: buzz(.directionUp)
+        case nil: break
+        }
+        return e != .finished
+    }
+
+    private func buzz(_ h: WKHapticType) { WKInterfaceDevice.current().play(h) }
+
+    func nextStep() {
+        guard var r = run, r.begun, !r.finished else { return }
+        r.skip(now: Date())
+        run = r
+        if r.finished { finishRun(now: Date()) } else { buzz(.click); keepRun() }
+    }
+
+    private func finishRun(now: Date) {
+        guard var r = run else { return }
+        r.end(now: now)
+        clock?.cancel()
+        if keep, !r.sent, let w = r.result(pulse: meter.average, highest: meter.highest) { link.send(w); r.sent = true }
+        run = r
+        keepRun()
+        buzz(.success)
+        Task { await meter.stop(keep: true) }
+    }
+
+    private func endRunNow() {
+        guard let r = run else { return }
+        if r.distance >= 50 || r.laps.contains(where: { $0.t >= 60 }) { finishRun(now: Date()); return }
+        clock?.cancel()
+        run = RunSession(steps: r.steps, day: r.day, started: Date())
+        keepRun()
+        buzz(.stop)
+        Task { await meter.stop(keep: false) }
     }
 
     func begin() {
         guard canBegin else { return }
+        if var r = run {
+            r.begin(now: Date())
+            run = r
+            keepRun()
+            buzz(.start)
+            measure()
+            tickOn()
+            return
+        }
         session.begin(now: Date())
         WKInterfaceDevice.current().play(.start)
         measure()
@@ -93,6 +184,7 @@ final class Store: ObservableObject {
 
     /// Ends early. With no set done there is nothing to keep, and the start screen comes back.
     func endNow() {
+        if run != nil { endRunNow(); return }
         let any = !session.logs.isEmpty
         if any { session.endNow() } else {
             var again = Session(plan: session.plan, started: Date())
@@ -113,7 +205,8 @@ final class Store: ObservableObject {
 
     /// One press of the action button: start, finish the set, or end the rest.
     func forward() {
-        if !session.begun { begin() }
+        if let r = run { if r.begun { nextStep() } else { begin() } }
+        else if !session.begun { begin() }
         else if session.restUntil != nil { session.endRest() }
         else if !session.finished { finishSet() }
     }
@@ -122,6 +215,23 @@ final class Store: ObservableObject {
         guard session.restUntil != nil else { return }
         session.endRest()
         WKInterfaceDevice.current().play(.notification)
+    }
+
+    static func stagedRun(_ screen: String, now: Date) -> RunSession? {
+        guard screen.hasPrefix("run") else { return nil }
+        if screen == "runflow" {
+            return RunSession(steps: [RunStep(n: "חימום", t: 5), RunStep(n: "עבודה", m: 400, lo: 290, hi: 300, i: 1, of: 1), RunStep(n: "קירור", t: 5)], started: now)
+        }
+        var r = RunSession(steps: screen == "runeasy" ? [RunStep(n: "ריצה", m: 6000, hr: 150)] : RunSession.sample, started: now)
+        if screen == "runstart" { return r }
+        // 5:00 for a kilometer, or 4:30 in the picture of going too fast
+        let speed = screen == "runfast" ? 1000.0 / 270 : 1000.0 / 295
+        let length = ["runwork": 760.0, "runfast": 760, "runrest": 860, "runeasy": 1104, "rundone": 1500][screen] ?? 0
+        let from = now.addingTimeInterval(-length)
+        r.begin(now: from)
+        for s in stride(from: 1.0, through: length, by: 1) { _ = r.tick(now: from.addingTimeInterval(s), distance: s * speed, pulse: 120) }
+        if screen == "rundone" { r.end(now: now) }
+        return r
     }
 
     /// Puts the app on one screen, for the pictures.
@@ -176,6 +286,12 @@ struct MainView: View {
     @State private var asking = false
 
     private var title: String {
+        if let r = store.run {
+            if !r.begun { return "היום" }
+            guard let s = r.step else { return "סיום" }
+            if let i = s.i, let n = s.of { return "\(s.n) \(i) מתוך \(n)" }
+            return s.n
+        }
         let s = store.session
         if !s.begun { return "היום" }
         if s.finished { return "סיום" }
@@ -186,7 +302,10 @@ struct MainView: View {
         // The height is given, so a full screen reaches the bottom edge just like a half empty one.
         GeometryReader { g in
             ZStack {
-                if !store.session.begun { StartView() }
+                if let r = store.run {
+                    if !r.begun { StartView() } else if r.finished { RunDoneView(run: r) } else { RunView(run: r) }
+                }
+                else if !store.session.begun { StartView() }
                 else if store.session.finished && store.session.asking != nil { AskView() }
                 else if store.session.finished { DoneView() }
                 else if store.session.restUntil != nil { RestView() }
@@ -198,10 +317,10 @@ struct MainView: View {
         .font(.system(size: 15, weight: .semibold))
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
-                if store.session.begun && !store.session.finished {
+                if store.run.map({ $0.begun && !$0.finished }) ?? (store.session.begun && !store.session.finished) {
                     Button { asking = true } label: {
                         HStack(spacing: 5) {
-                            Text(title)
+                            Text(title).accessibilityIdentifier("step")
                             Image(systemName: "ellipsis")
                         }
                         .fixedSize().padding(.vertical, 8).contentShape(Rectangle())

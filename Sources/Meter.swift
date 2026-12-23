@@ -9,6 +9,8 @@ final class Meter: NSObject, ObservableObject {
     @Published private(set) var average = 0
     @Published private(set) var highest = 0
     @Published private(set) var calories = 0
+    /// Meters since the start of a run.
+    @Published private(set) var distance = 0.0
     /// What went wrong, in short. The workout itself goes on without the measuring.
     @Published private(set) var problem: String?
     /// What the recording did so far, for the tests.
@@ -23,15 +25,15 @@ final class Meter: NSObject, ObservableObject {
     init(screen: String?) {
         staged = screen != nil
         super.init()
-        guard let screen, screen != "start", screen != "flow" else { return }
-        pulse = screen == "set" ? 118 : 132
+        guard let screen, screen != "start", !screen.hasSuffix("flow") else { return }
+        pulse = screen == "set" || screen == "runeasy" ? 118 : 132
         average = 121
         highest = 154
         calories = 236
     }
 
     /// Starts to measure, or goes on with a workout that was running when the app was closed.
-    func start(at date: Date) async {
+    func start(running: Bool) async {
         guard !staged, session == nil, !busy else { return }
         busy = true
         defer { busy = false }
@@ -47,10 +49,10 @@ final class Meter: NSObject, ObservableObject {
                 return
             }
             try await health.requestAuthorization(toShare: [HKObjectType.workoutType()],
-                                                  read: [HKQuantityType(.heartRate), HKQuantityType(.activeEnergyBurned)])
+                                                  read: [HKQuantityType(.heartRate), HKQuantityType(.activeEnergyBurned), HKQuantityType(.distanceWalkingRunning)])
             let kind = HKWorkoutConfiguration()
-            kind.activityType = .traditionalStrengthTraining
-            kind.locationType = .indoor
+            kind.activityType = running ? .running : .traditionalStrengthTraining
+            kind.locationType = running ? .outdoor : .indoor
             let s = try HKWorkoutSession(healthStore: health, configuration: kind)
             let b = s.associatedWorkoutBuilder()
             b.dataSource = HKLiveWorkoutDataSource(healthStore: health, workoutConfiguration: kind)
@@ -100,6 +102,9 @@ final class Meter: NSObject, ObservableObject {
         }
         if let e = b.statistics(for: HKQuantityType(.activeEnergyBurned)) {
             calories = whole(e.sumQuantity(), .kilocalorie())
+        }
+        if let d = b.statistics(for: HKQuantityType(.distanceWalkingRunning))?.sumQuantity() {
+            distance = d.doubleValue(for: .meter())
         }
     }
 }
