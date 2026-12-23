@@ -100,7 +100,7 @@ said = go(&r, 90, pace: 600, clock: &c)
 check(said.map(\.1) == [.next] && r.step?.i == 2, "the recovery ends after 90 seconds")
 said = go(&r, 45, pace: 260, clock: &c)
 check(said.map(\.1) == [.tooFast] && r.off == .fast, "too fast: said once, and not in the first 20 seconds")
-said = go(&r, 25, pace: 260, clock: &c)
+said = go(&r, 15, pace: 260, clock: &c)
 check(said.map(\.1) == [.tooFast], "still too fast: said again after 20 seconds")
 var slow = RunSession(steps: [RunStep(n: "עבודה", m: 3000, lo: 290, hi: 300)], started: t0), c2 = 0.0
 slow.begin(now: t0)
