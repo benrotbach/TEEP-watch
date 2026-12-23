@@ -101,19 +101,51 @@ struct Session: Codable, Equatable {
         guard let e = exercise, restUntil == nil, !choosing else { return }
         logs.append(SetLog(name: e.name, weight: weight, reps: reps, at: now))
         setsDone += 1
-        if setsDone >= e.sets {
-            index += 1
-            setsDone = 0
-            if let next = exercise {
-                weight = next.weight
-                reps = next.reps
-                choosing = next.choose
-            }
-        }
+        if setsDone >= e.sets { nextExercise() }
         if !finished {
             restLength = rest
             restUntil = now.addingTimeInterval(restLength)
         }
+    }
+
+    private mutating func nextExercise() {
+        index += 1
+        setsDone = 0
+        if let next = exercise {
+            weight = next.weight
+            reps = next.reps
+            choosing = next.choose
+        }
+    }
+
+    /// In the rest after the last set of an exercise, "one more set" still means that exercise.
+    private var justDone: Bool { restUntil != nil && setsDone == 0 && index > 0 }
+    /// The exercise that one more set or one set less is about.
+    var changing: Exercise? { finished ? nil : justDone ? plan[index - 1] : plan[index] }
+
+    mutating func addSet() {
+        guard begun, !finished else { return }
+        if justDone, let last = logs.last {
+            index -= 1
+            setsDone = plan[index].sets
+            weight = last.weight
+            reps = last.reps
+            choosing = false
+            // it is asked again after the set that was added
+            effort[last.name] = nil
+            skippedAsk.remove(last.name)
+        }
+        plan[index].sets += 1
+    }
+
+    /// Only a set that was not done yet can be taken off, and never the only one.
+    var canDropSet: Bool { begun && !finished && !justDone && plan[index].sets > 1 }
+    mutating func dropSet() {
+        guard canDropSet else { return }
+        plan[index].sets -= 1
+        guard setsDone >= plan[index].sets else { return }
+        nextExercise()
+        if finished { restUntil = nil }
     }
 
     mutating func addRest(_ seconds: TimeInterval, now: Date) {

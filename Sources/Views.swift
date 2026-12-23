@@ -103,7 +103,17 @@ struct StopView: View {
     var body: some View {
         let s = store.session
         VStack(spacing: 8) {
-            Text("לסיים את האימון?").font(.system(size: 19, weight: .heavy))
+            if store.run == nil, let e = s.changing {
+                Text("\(e.name) · \(e.sets) סטים").font(.system(size: 15, weight: .heavy)).lineLimit(1).minimumScaleFactor(0.7)
+                    .accessibilityIdentifier("setsNow")
+                HStack(spacing: 8) {
+                    change("עוד סט") { store.addSet() }.accessibilityIdentifier("addSet")
+                    change("סט פחות") { store.dropSet(); if store.session.finished { dismiss() } }
+                        .disabled(!s.canDropSet).opacity(s.canDropSet ? 1 : 0.4).accessibilityIdentifier("dropSet")
+                }
+            } else {
+                Text("לסיים את האימון?").font(.system(size: 19, weight: .heavy))
+            }
             Text(store.run != nil ? "מה שרצת עד עכשיו נשמר" : s.logs.isEmpty ? "עוד אין סטים, אז לא יישמר כלום" : "\(s.logs.count) מתוך \(s.totalSets) סטים. מה שעשית נשמר")
                 .font(.system(size: 14)).multilineTextAlignment(.center)
             Button { dismiss(); store.endNow() } label: {
@@ -115,6 +125,14 @@ struct StopView: View {
         .padding(.horizontal, 6)
         .foregroundStyle(Color.paper)
         .environment(\.layoutDirection, .rightToLeft)
+    }
+
+    private func change(_ title: String, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title).font(.system(size: 16, weight: .heavy)).foregroundStyle(Color.ink).lineLimit(1).minimumScaleFactor(0.8)
+                .frame(maxWidth: .infinity, minHeight: 44).background(Color.lime).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 }
 

@@ -31,6 +31,21 @@ final class FlowTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["נשמר בשעון"].waitForExistence(timeout: 5))
     }
 
+    func testOneMoreSet() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["TEEP_SCREEN"] = "set"
+        app.launch()
+        XCTAssertTrue(app.buttons["menu"].firstMatch.waitForExistence(timeout: 30), app.debugDescription)
+        app.buttons["menu"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["addSet"].waitForExistence(timeout: 10), app.debugDescription)
+        app.buttons["addSet"].tap()
+        XCTAssertTrue(app.staticTexts["לחיצת חזה במכונה · 4 סטים"].waitForExistence(timeout: 5), app.debugDescription)
+        app.buttons["dropSet"].tap()
+        XCTAssertTrue(app.staticTexts["לחיצת חזה במכונה · 3 סטים"].waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertTrue(app.buttons["endNow"].isHittable, app.debugDescription)
+    }
+
     func testWholeRun() {
         continueAfterFailure = false
         let app = XCUIApplication()

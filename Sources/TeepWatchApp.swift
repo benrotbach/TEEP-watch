@@ -215,6 +215,18 @@ final class Store: ObservableObject {
         WKInterfaceDevice.current().play(session.finished ? .success : .click)
     }
 
+    func addSet() {
+        session.addSet()
+        WKInterfaceDevice.current().play(.click)
+    }
+
+    func dropSet() {
+        guard session.canDropSet else { return }
+        session.dropSet()
+        if session.finished { Task { await meter.stop(keep: true) } }
+        WKInterfaceDevice.current().play(session.finished ? .success : .click)
+    }
+
     /// One press of the action button: start, finish the set, or end the rest.
     func forward() {
         if let r = run { if r.begun { nextStep() } else { begin() } }
@@ -258,7 +270,7 @@ final class Store: ObservableObject {
         }
         func sets(_ n: Int) { for _ in 0..<n { s.finishSet(now: now); s.endRest() } }
         switch screen {
-        case "set": sets(1)
+        case "set", "menu": sets(1)
         case "rest":
             sets(1)
             s.finishSet(now: now)
@@ -335,6 +347,9 @@ struct MainView: View {
             .frame(width: g.size.width, height: g.size.height + g.safeAreaInsets.bottom - 7)
         }
         .sheet(isPresented: $asking) { StopView() }
+        #if DEBUG
+        .onAppear { if ProcessInfo.processInfo.environment["TEEP_SCREEN"] == "menu" { asking = true } }
+        #endif
         .font(.system(size: 15, weight: .semibold))
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
