@@ -26,3 +26,16 @@ workflows:
         script: bash scripts/mac.sh results
     artifacts:
       - out/**
+  pulse:
+    name: Only the pulse, four times
+    instance_type: mac_mini_m2
+    max_build_duration: 35
+    environment:
+      xcode: 26.4
+    scripts:
+      - name: Project and simulators
+        script: bash scripts/mac.sh prepare
+      - name: The pulse, four times
+        script: bash scripts/mac.sh pulse
+    artifacts:
+      - out/**

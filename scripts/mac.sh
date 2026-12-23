@@ -80,6 +80,19 @@ part() {
     done
     ;;
   measuring) run_test measuring MeasureTests ;;
+  # three times on a clean watch, and once more when the permission is already there
+  pulse)
+    local bad=0 i
+    for i in 1 2 3 4; do
+      if [ $i != 4 ]; then
+        xcrun simctl shutdown "$WATCH" 2>/dev/null || true
+        xcrun simctl erase "$WATCH"
+      fi
+      if run_test pulse$i MeasureTests > out/pulse$i.log 2>&1; then echo "PULSE RUN $i passed"; else echo "PULSE RUN $i failed"; bad=1; fi
+      grep -h "PULSE asked\|trace: " out/pulse$i.log | cut -c1-400 || true
+    done
+    [ $bad = 0 ]
+    ;;
   tapping) run_test tapping FlowTests ;;
   results)
     cat out/results.txt

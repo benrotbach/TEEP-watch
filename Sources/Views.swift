@@ -55,6 +55,9 @@ struct PulseLine: View {
             .accessibilityElement(children: .combine)
             .accessibilityLabel(meter.pulse > 0 ? "דופק \(meter.pulse)" : "אין עדיין דופק")
             .accessibilityIdentifier("pulse")
+            #if DEBUG
+            .accessibilityValue(meter.trace + (meter.problem.map { " problem: " + $0 } ?? ""))
+            #endif
             TimelineView(.periodic(from: store.session.started, by: 1)) { t in
                 Text(clockText(max(0, t.date.timeIntervalSince(store.session.started).rounded(.down))))
             }

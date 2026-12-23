@@ -11,6 +11,8 @@ final class Meter: NSObject, ObservableObject {
     @Published private(set) var calories = 0
     /// What went wrong, in short. The workout itself goes on without the measuring.
     @Published private(set) var problem: String?
+    /// What the recording did so far, for the tests.
+    @Published private(set) var trace = ""
 
     private let health = HKHealthStore()
     private let staged: Bool
@@ -36,7 +38,12 @@ final class Meter: NSObject, ObservableObject {
         guard HKHealthStore.isHealthDataAvailable() else { problem = "no health data"; return }
         do {
             if let running = try? await health.recoverActiveWorkoutSession() {
-                follow(running, running.associatedWorkoutBuilder())
+                let b = running.associatedWorkoutBuilder()
+                // the data source does not come back with the workout
+                b.dataSource = HKLiveWorkoutDataSource(healthStore: health, workoutConfiguration: running.workoutConfiguration)
+                follow(running, b)
+                trace += " recovered:\(running.state.rawValue)"
+                read(b)
                 return
             }
             try await health.requestAuthorization(toShare: [HKObjectType.workoutType()],
@@ -49,7 +56,9 @@ final class Meter: NSObject, ObservableObject {
             b.dataSource = HKLiveWorkoutDataSource(healthStore: health, workoutConfiguration: kind)
             follow(s, b)
             s.startActivity(with: Date())
+            trace += " asked"
             try await b.beginCollection(at: Date())
+            trace += " collecting"
             problem = nil
         } catch {
             session?.end()
@@ -96,13 +105,19 @@ final class Meter: NSObject, ObservableObject {
 }
 
 extension Meter: HKWorkoutSessionDelegate, HKLiveWorkoutBuilderDelegate {
-    nonisolated func workoutSession(_ s: HKWorkoutSession, didChangeTo to: HKWorkoutSessionState, from: HKWorkoutSessionState, date: Date) {}
+    nonisolated func workoutSession(_ s: HKWorkoutSession, didChangeTo to: HKWorkoutSessionState, from: HKWorkoutSessionState, date: Date) {
+        Task { @MainActor in self.trace += " state:\(to.rawValue)" }
+    }
     nonisolated func workoutSession(_ s: HKWorkoutSession, didFailWithError error: Error) {
         let text = error.localizedDescription
         Task { @MainActor in self.problem = text }
     }
     nonisolated func workoutBuilderDidCollectEvent(_ b: HKLiveWorkoutBuilder) {}
     nonisolated func workoutBuilder(_ b: HKLiveWorkoutBuilder, didCollectDataOf types: Set<HKSampleType>) {
-        Task { @MainActor in self.read(b) }
+        let names = types.map { $0.identifier.replacingOccurrences(of: "HKQuantityTypeIdentifier", with: "") }.joined(separator: ",")
+        Task { @MainActor in
+            if self.pulse == 0 { self.trace += " got:" + names }
+            self.read(b)
+        }
     }
 }

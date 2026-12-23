@@ -81,12 +81,13 @@ final class MeasureTests: XCTestCase {
         let goOn = system.cells["UIA.Health.WatchAuthSheet.ConfigureCell.Button"].firstMatch
         let all = system.cells["UIA.Health.WatchAuthSheet.SwitchCellALL_REQUESTED_DATA"].firstMatch
         let allSwitch = all.switches.firstMatch
-        XCTAssertTrue(review.waitForExistence(timeout: 20), system.debugDescription)
+        // On a second run the permission is already there.
+        let asked = review.waitForExistence(timeout: 20)
         look()
-        review.tap()
+        if asked { review.tap() }
         sleep(1)
         look()
-        for _ in 1...14 {
+        for _ in 1...14 where asked {
             if allSwitch.exists, allSwitch.isHittable, (allSwitch.value as? String) == "0" {
                 allSwitch.tap()
             } else if goOn.exists, goOn.isHittable {
@@ -99,9 +100,11 @@ final class MeasureTests: XCTestCase {
             sleep(1)
             look()
         }
-        let came = arrived(45)
+        let start = Date()
+        let came = arrived(90)
         look()
+        print("PULSE asked=\(asked) came=\(came) after \(Int(Date().timeIntervalSince(start))) s, label=\(pulse.label), trace=\(pulse.value ?? "")")
         if came { return }
-        XCTFail("no pulse. On the screen: " + app.debugDescription + "\nSystem: " + system.debugDescription)
+        XCTFail("no pulse. trace: \(pulse.value ?? "") On the screen: " + app.debugDescription + "\nSystem: " + system.debugDescription)
     }
 }
