@@ -3,6 +3,8 @@ import WatchKit
 
 @MainActor
 final class Store: ObservableObject {
+    static let shared = Store()
+
     @Published var session: Session { didSet { save() } }
     @Published var saved = false
     private let key = "session"
@@ -59,6 +61,13 @@ final class Store: ObservableObject {
         WKInterfaceDevice.current().play(session.finished ? .success : .click)
     }
 
+    /// One press of the action button: start, finish the set, or end the rest.
+    func forward() {
+        if !session.begun { begin() }
+        else if session.restUntil != nil { session.endRest() }
+        else if !session.finished { finishSet() }
+    }
+
     func restOver() {
         guard session.restUntil != nil else { return }
         session.endRest()
@@ -92,7 +101,7 @@ final class Store: ObservableObject {
 
 @main
 struct TeepWatchApp: App {
-    @StateObject private var store = Store()
+    @StateObject private var store = Store.shared
 
     var body: some Scene {
         WindowGroup {

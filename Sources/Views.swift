@@ -220,7 +220,7 @@ struct RestView: View {
 /// "How many reps were left?", in one press.
 struct EffortRow: View {
     @EnvironmentObject var store: Store
-    var height: CGFloat = 38
+    var height: CGFloat = 32
     var body: some View {
         VStack(spacing: 5) {
             Text("כמה חזרות עוד יכולת?").font(.system(size: 14, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.8)
