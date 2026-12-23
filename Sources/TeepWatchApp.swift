@@ -238,7 +238,7 @@ final class Store: ObservableObject {
         if screen == "runstart" { return r }
         // 5:00 for a kilometer, or 4:30 in the picture of going too fast
         let speed = screen == "runfast" ? 1000.0 / 270 : 1000.0 / 295
-        let lengths: [String: Double] = ["runwork": 760, "runfast": 760, "runrest": 860, "runeasy": 1104, "rundone": 1500]
+        let lengths: [String: Double] = ["runwork": 660, "runfast": 660, "runrest": 760, "runeasy": 1104, "rundone": 1500]
         let length = lengths[screen] ?? 0
         let from = now.addingTimeInterval(-length)
         r.begin(now: from)
@@ -302,7 +302,7 @@ struct MainView: View {
         if let r = store.run {
             if !r.begun { return "היום" }
             guard let s = r.step else { return "סיום" }
-            if let i = s.i, let n = s.of { return "\(s.n) \(i) מתוך \(n)" }
+            if let i = s.i, let n = s.of { return "\(s.n) \u{2066}\(i)/\(n)\u{2069}" }
             return s.n
         }
         let s = store.session

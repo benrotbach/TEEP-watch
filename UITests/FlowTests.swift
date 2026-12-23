@@ -39,7 +39,7 @@ final class FlowTests: XCTestCase {
         XCTAssertTrue(app.buttons["begin"].waitForExistence(timeout: 30))
         app.buttons["begin"].tap()
         // the warm up of five seconds ends by itself, the work by a press, the cool down by itself again
-        XCTAssertTrue(app.staticTexts["עבודה 1 מתוך 1"].waitForExistence(timeout: 20), app.debugDescription)
+        XCTAssertTrue(app.staticTexts["עבודה \u{2066}1/1\u{2069}"].waitForExistence(timeout: 20), app.debugDescription)
         app.buttons["nextStep"].tap()
         XCTAssertTrue(app.staticTexts["done"].waitForExistence(timeout: 20), app.debugDescription)
         app.buttons["save"].tap()
