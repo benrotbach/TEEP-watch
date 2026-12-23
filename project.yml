@@ -2,7 +2,7 @@ name: TeepWatch
 options:
   bundleIdPrefix: com.teepapp
   deploymentTarget:
-    watchOS: "10.0"
+    watchOS: "11.0"
 settings:
   base:
     SWIFT_VERSION: "5.0"

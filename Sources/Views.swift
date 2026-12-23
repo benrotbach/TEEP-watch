@@ -73,7 +73,7 @@ struct StartView: View {
                 Text("\(s.plan.count) תרגילים · \(s.totalSets) סטים").font(.system(size: 15)).foregroundStyle(Color.dim)
             }
             .frame(maxHeight: .infinity)
-            MainButton(title: "מתחילים") { store.begin() }.accessibilityIdentifier("begin")
+            MainButton(title: "מתחילים") { store.begin() }.handGestureShortcut(.primaryAction).accessibilityIdentifier("begin")
         }
         .padding(.horizontal, 6)
     }
@@ -116,6 +116,10 @@ struct SetView: View {
             Text(s.exercise?.name ?? "").font(.system(size: 19, weight: .heavy))
                 .lineLimit(2).minimumScaleFactor(0.75).multilineTextAlignment(.center)
                 .frame(maxHeight: .infinity)
+            if let w = s.exercise?.lastWeight, let r = s.exercise?.lastReps {
+                Text("קודם: \(w == 0 ? "משקל גוף" : weightText(w) + " ק״ג"), \(r) חזרות").font(.system(size: 13)).foregroundStyle(Color.dim)
+                    .lineLimit(1).minimumScaleFactor(0.8)
+            }
             PulseLine()
             HStack(spacing: 8) {
                 Button { pick(.weight) } label: {
@@ -131,7 +135,7 @@ struct SetView: View {
             .focusable()
             .focused($focused)
             .digitalCrownRotation($crown, from: bottom, through: top, by: 1, sensitivity: .low, isContinuous: false, isHapticFeedbackEnabled: true)
-            MainButton(title: "סיימתי סט") { store.finishSet() }.accessibilityIdentifier("finish")
+            MainButton(title: "סיימתי סט") { store.finishSet() }.handGestureShortcut(.primaryAction).accessibilityIdentifier("finish")
         }
         .padding(.horizontal, 6)
         .onAppear { pick(.weight) }
@@ -163,7 +167,7 @@ struct RestView: View {
         VStack(spacing: 6) {
             TimelineView(.periodic(from: .now, by: 0.5)) { t in
                 VStack(spacing: 4) {
-                    Text(clockText(s.restLeft(now: t.date))).font(.system(size: 60, weight: .heavy)).monospacedDigit()
+                    Text(clockText(s.restLeft(now: t.date))).font(.system(size: s.asking == nil ? 60 : 40, weight: .heavy)).monospacedDigit()
                         .minimumScaleFactor(0.6).lineLimit(1).accessibilityIdentifier("clock")
                     GeometryReader { g in
                         ZStack(alignment: .leading) {
@@ -175,16 +179,21 @@ struct RestView: View {
                 }
             }
             PulseLine()
+            if s.asking != nil {
+                EffortRow().frame(maxHeight: .infinity)
+            } else {
             VStack(spacing: 0) {
                 Text(s.setsDone == 0 ? "הבא: \(s.exercise?.name ?? "")" : "הבא: סט \(s.setsDone + 1) מתוך \(s.exercise?.sets ?? 0)")
                 Text(s.weight == 0 ? "משקל גוף · \(s.reps) חזרות" : "\(weightText(s.weight)) ק״ג · \(s.reps) חזרות")
             }
             .font(.system(size: 14)).lineLimit(1).minimumScaleFactor(0.75)
             .frame(maxHeight: .infinity)
+            }
             HStack(spacing: 8) {
                 small("עוד 30 שנ׳", .leading, UnevenRoundedRectangle(bottomLeadingRadius: 40)) { store.session.addRest(30, now: Date()) }
                     .accessibilityIdentifier("more")
                 small("דילוג", .trailing, UnevenRoundedRectangle(bottomTrailingRadius: 40)) { store.session.endRest() }
+                    .handGestureShortcut(.primaryAction)
                     .accessibilityIdentifier("skip")
             }
         }
@@ -205,6 +214,43 @@ struct RestView: View {
                 .contentShape(shape)
         }
         .buttonStyle(.plain)
+    }
+}
+
+/// "How many reps were left?", in one press.
+struct EffortRow: View {
+    @EnvironmentObject var store: Store
+    var height: CGFloat = 38
+    var body: some View {
+        VStack(spacing: 5) {
+            Text("כמה חזרות עוד יכולת?").font(.system(size: 14, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.8)
+            HStack(spacing: 6) {
+                ForEach([(Effort.none, "0"), (.few, "\u{2066}1–2\u{2069}"), (.many, "\u{2066}3+\u{2069}")], id: \.0) { e, name in
+                    Button { store.session.answer(e) } label: {
+                        Text(name).font(.system(size: 18, weight: .heavy)).frame(maxWidth: .infinity, minHeight: height)
+                            .overlay(Rectangle().strokeBorder(Color.dim, lineWidth: 1)).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("effort\(e.rawValue)")
+                }
+            }
+        }
+    }
+}
+
+struct AskView: View {
+    @EnvironmentObject var store: Store
+    var body: some View {
+        VStack(spacing: 8) {
+            Text(store.session.asking ?? "").font(.system(size: 19, weight: .heavy)).lineLimit(2).minimumScaleFactor(0.75)
+                .multilineTextAlignment(.center).frame(maxHeight: .infinity)
+            EffortRow(height: 54)
+            Button { store.session.answer(nil) } label: {
+                Text("דילוג").font(.system(size: 15, weight: .semibold)).frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain).accessibilityIdentifier("noAnswer")
+        }
+        .padding(.horizontal, 6)
     }
 }
 

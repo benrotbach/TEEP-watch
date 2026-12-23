@@ -17,9 +17,15 @@ final class FlowTests: XCTestCase {
             if i < 12 {
                 XCTAssertTrue(app.buttons["skip"].waitForExistence(timeout: 10), "rest after set \(i)")
                 if i == 1 { app.buttons["more"].tap() }
+                if i % 3 == 0 {
+                    XCTAssertTrue(app.buttons["effort1"].waitForExistence(timeout: 5), "question after set \(i)")
+                    app.buttons["effort1"].tap()
+                }
                 app.buttons["skip"].tap()
             }
         }
+        XCTAssertTrue(app.buttons["noAnswer"].waitForExistence(timeout: 10))
+        app.buttons["noAnswer"].tap()
         XCTAssertTrue(app.buttons["save"].waitForExistence(timeout: 10))
         app.buttons["save"].tap()
         XCTAssertTrue(app.staticTexts["נשמר בשעון"].waitForExistence(timeout: 5))

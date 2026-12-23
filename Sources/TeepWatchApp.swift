@@ -80,7 +80,10 @@ final class Store: ObservableObject {
             sets(2)
             s.finishSet(now: now)
             s.restUntil = now.addingTimeInterval(68)
-        case "done": sets(12)
+        case "ask": sets(12)
+        case "done":
+            sets(12)
+            s.answer(.few)
         default: s.started = now
         }
         return s
@@ -115,7 +118,8 @@ struct MainView: View {
 
     var body: some View {
         ZStack {
-            if store.session.finished { DoneView() }
+            if store.session.finished && store.session.asking != nil { AskView() }
+            else if store.session.finished { DoneView() }
             else if !store.session.begun { StartView() }
             else if store.session.restUntil != nil { RestView() }
             else { SetView() }

@@ -5,7 +5,13 @@ struct Exercise: Codable, Equatable {
     var weight: Double
     var reps: Int
     var sets: Int
+    /// The last time: weight and reps of the first set.
+    var lastWeight: Double?
+    var lastReps: Int?
 }
+
+/// How many reps were left in the tank, with the same values as TEEP: 0, 1 (one or two), 3 (three or more).
+enum Effort: Int, Codable, CaseIterable { case none = 0, few = 1, many = 3 }
 
 struct SetLog: Codable, Equatable {
     var name: String
@@ -26,6 +32,7 @@ struct Session: Codable, Equatable {
     var setsDone = 0
     var weight: Double
     var reps: Int
+    var effort: [String: Effort] = [:]
     var restUntil: Date?
     var restLength: TimeInterval = Session.restSeconds
 
@@ -38,6 +45,17 @@ struct Session: Codable, Equatable {
 
     var finished: Bool { index >= plan.count }
     var exercise: Exercise? { finished ? nil : plan[index] }
+    /// The exercise that was just finished and not asked about yet.
+    var asking: String? {
+        guard setsDone == 0, index > 0, let name = logs.last?.name, effort[name] == nil, !skippedAsk.contains(name) else { return nil }
+        return name
+    }
+    var skippedAsk: Set<String> = []
+    mutating func answer(_ e: Effort?) {
+        guard let name = asking else { return }
+        if let e { effort[name] = e } else { skippedAsk.insert(name) }
+    }
+
     var totalSets: Int { plan.reduce(0) { $0 + $1.sets } }
     var minutes: Int {
         guard let last = logs.last?.at else { return 0 }
@@ -94,9 +112,9 @@ struct Session: Codable, Equatable {
 
     /// An invented workout.
     static let sample = [
-        Exercise(name: "לחיצת חזה במכונה", weight: 60, reps: 10, sets: 3),
-        Exercise(name: "חתירה בכבל בישיבה", weight: 50, reps: 10, sets: 3),
-        Exercise(name: "לחיצת כתפיים במכונה", weight: 30, reps: 10, sets: 3),
+        Exercise(name: "לחיצת חזה במכונה", weight: 60, reps: 10, sets: 3, lastWeight: 57.5, lastReps: 12),
+        Exercise(name: "חתירה בכבל בישיבה", weight: 50, reps: 10, sets: 3, lastWeight: 50, lastReps: 9),
+        Exercise(name: "לחיצת כתפיים במכונה", weight: 30, reps: 10, sets: 3, lastWeight: 30, lastReps: 9),
         Exercise(name: "פשיטת מרפקים בכבל", weight: 20, reps: 12, sets: 3),
     ]
 }
