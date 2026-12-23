@@ -1,0 +1,72 @@
+name: Build and test
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  watch:
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: What is on this Mac
+        run: |
+          xcodebuild -version
+          xcrun simctl list runtimes | grep -i watch
+      - name: Rules of the workout
+        run: |
+          mkdir -p build
+          swiftc Sources/Session.swift Tests/main.swift -o build/rules
+          build/rules
+      - name: Project
+        run: |
+          command -v xcodegen || brew install xcodegen
+          xcodegen generate
+      - name: Pick an Apple Watch Ultra
+        run: |
+          xcrun simctl list devices available -j > build/devices.json
+          python3 - >> "$GITHUB_ENV" <<'PY'
+          import json, sys
+          d = json.load(open("build/devices.json"))["devices"]
+          key = lambda r: [int(x) for x in r.rsplit("watchOS-", 1)[1].split("-")]
+          found = [(key(r), x["name"], x["udid"]) for r, l in d.items() if "watchOS" in r for x in l if "Ultra" in x["name"]]
+          if not found: sys.exit("no Apple Watch Ultra simulator")
+          v, name, udid = max(found)
+          print("UDID=" + udid)
+          print(name, v, file=sys.stderr)
+          PY
+      - name: Hebrew watch
+        run: |
+          xcrun simctl boot "$UDID" && xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl spawn "$UDID" defaults write -g AppleLanguages -array he
+          xcrun simctl spawn "$UDID" defaults write -g AppleLocale he_IL
+          xcrun simctl shutdown "$UDID"
+          xcrun simctl boot "$UDID" && xcrun simctl bootstatus "$UDID" -b
+      - name: Build
+        run: |
+          set -o pipefail
+          xcodebuild build -project TeepWatch.xcodeproj -scheme TeepWatch -destination "id=$UDID" -derivedDataPath build/dd CODE_SIGNING_ALLOWED=NO -quiet
+      - name: Pictures
+        run: |
+          mkdir -p shots
+          xcrun simctl install "$UDID" build/dd/Build/Products/Debug-watchsimulator/TeepWatch.app
+          for s in set rest done; do
+            SIMCTL_CHILD_TEEP_SCREEN=$s xcrun simctl launch --terminate-running-process "$UDID" com.teepapp.watch
+            if [ "$s" = set ]; then sleep 15; else sleep 4; fi
+            xcrun simctl io "$UDID" screenshot "shots/$s.png"
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: shots
+          path: shots
+          if-no-files-found: ignore
+      - name: A whole workout by tapping
+        run: xcodebuild test -project TeepWatch.xcodeproj -scheme TeepWatch -destination "id=$UDID" -derivedDataPath build/dd CODE_SIGNING_ALLOWED=NO -quiet
