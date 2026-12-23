@@ -117,16 +117,17 @@ struct MainView: View {
     }
 
     var body: some View {
-        ZStack {
-            if store.session.finished && store.session.asking != nil { AskView() }
-            else if store.session.finished { DoneView() }
-            else if !store.session.begun { StartView() }
-            else if store.session.restUntil != nil { RestView() }
-            else { SetView() }
+        // The height is given, so a full screen reaches the bottom edge just like a half empty one.
+        GeometryReader { g in
+            ZStack {
+                if store.session.finished && store.session.asking != nil { AskView() }
+                else if store.session.finished { DoneView() }
+                else if !store.session.begun { StartView() }
+                else if store.session.restUntil != nil { RestView() }
+                else { SetView() }
+            }
+            .frame(width: g.size.width, height: g.size.height + g.safeAreaInsets.bottom - 7)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .padding(.bottom, 7)
-        .ignoresSafeArea(.container, edges: .bottom)
         .sheet(isPresented: $asking) { StopView() }
         .font(.system(size: 15, weight: .semibold))
         .toolbar {
