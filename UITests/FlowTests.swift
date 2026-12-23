@@ -40,6 +40,9 @@ final class FlowTests: XCTestCase {
         app.buttons["menu"].firstMatch.tap()
         XCTAssertTrue(app.buttons["endNow"].waitForExistence(timeout: 10), app.debugDescription)
         app.buttons["endNow"].tap()
+        // The exercise that was cut short is asked about too, before the summary.
+        XCTAssertTrue(app.buttons["noAnswer"].waitForExistence(timeout: 10), app.debugDescription)
+        app.buttons["noAnswer"].tap()
         XCTAssertTrue(app.buttons["save"].waitForExistence(timeout: 10), app.debugDescription)
     }
 }
