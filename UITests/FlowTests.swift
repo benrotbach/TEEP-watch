@@ -75,10 +75,15 @@ final class MeasureTests: XCTestCase {
         // Apple's permission window belongs to the watch's own process (Carousel), so its buttons are looked for there:
         // review, then for writing and again for reading: allow everything, scroll down and go on.
         let system = XCUIApplication(bundleIdentifier: "com.apple.Carousel")
-        let goOn = system.buttons.matching(NSPredicate(format: "label IN %@", ["Review", "Next", "Done", "Allow"])).firstMatch
+        let review = system.buttons["Review"].firstMatch
+        // "Next" after writing, "Done" after reading: a cell of the list, not a button.
+        let goOn = system.cells["UIA.Health.WatchAuthSheet.ConfigureCell.Button"].firstMatch
         let all = system.cells["UIA.Health.WatchAuthSheet.SwitchCellALL_REQUESTED_DATA"].firstMatch
         let allSwitch = all.switches.firstMatch
-        XCTAssertTrue(goOn.waitForExistence(timeout: 20), system.debugDescription)
+        XCTAssertTrue(review.waitForExistence(timeout: 20), system.debugDescription)
+        look()
+        review.tap()
+        sleep(1)
         look()
         for _ in 1...14 {
             if allSwitch.exists, allSwitch.isHittable, (allSwitch.value as? String) == "0" {
