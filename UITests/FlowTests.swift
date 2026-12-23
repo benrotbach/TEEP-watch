@@ -64,11 +64,6 @@ final class MeasureTests: XCTestCase {
             shot.lifetime = .keepAlways
             add(shot)
         }
-        func press(_ y: Double) {
-            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: y)).tap()
-            sleep(3)
-            look()
-        }
         func arrived(_ seconds: Double) -> Bool {
             let end = Date().addingTimeInterval(seconds)
             while Date() < end {
@@ -77,19 +72,29 @@ final class MeasureTests: XCTestCase {
             }
             return false
         }
-        // Apple's permission window belongs to another process, so it is pressed by place: review, then allow and go on, twice.
-        sleep(8)
+        // Apple's permission window belongs to the watch's own process (Carousel), so its buttons are looked for there:
+        // review, then for writing and again for reading: allow everything, scroll down and go on.
+        let system = XCUIApplication(bundleIdentifier: "com.apple.Carousel")
+        let goOn = system.buttons.matching(NSPredicate(format: "label IN %@", ["Review", "Next", "Done", "Allow"])).firstMatch
+        let all = system.cells["UIA.Health.WatchAuthSheet.SwitchCellALL_REQUESTED_DATA"].firstMatch
+        let allSwitch = all.switches.firstMatch
+        XCTAssertTrue(goOn.waitForExistence(timeout: 20), system.debugDescription)
         look()
-        press(0.885)
-        for _ in 1...2 {
-            press(0.5)
-            app.swipeUp()
-            app.swipeUp()
-            press(0.885)
+        for _ in 1...14 {
+            if allSwitch.exists, allSwitch.isHittable, (allSwitch.value as? String) == "0" {
+                allSwitch.tap()
+            } else if goOn.exists, goOn.isHittable {
+                goOn.tap()
+            } else if system.collectionViews.firstMatch.exists {
+                system.collectionViews.firstMatch.swipeUp()
+            } else {
+                break
+            }
+            sleep(1)
+            look()
         }
         if arrived(45) { return }
         look()
-        let windows = XCUIApplication(bundleIdentifier: "com.apple.Carousel").debugDescription
-        XCTFail("no pulse. On the screen: " + app.debugDescription + "\nSystem: " + windows)
+        XCTFail("no pulse. On the screen: " + app.debugDescription + "\nSystem: " + system.debugDescription)
     }
 }
