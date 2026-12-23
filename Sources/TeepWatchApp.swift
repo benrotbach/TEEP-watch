@@ -141,13 +141,23 @@ final class Store: ObservableObject {
         let e = r.tick(now: Date(), distance: meter.distance, pulse: meter.pulse)
         run = r
         switch e {
-        case .next: buzz(.notification); keepRun()
+        case .next: call(); keepRun()
         case .finished: finishRun(now: Date())
         case .tooFast, .highPulse: buzz(.directionDown)
         case .tooSlow: buzz(.directionUp)
         case nil: break
         }
         return e != .finished
+    }
+
+    /// One tap was too weak to notice in a real workout, so the end of a rest or of a step is told three times.
+    private func call() {
+        Task {
+            for i in 0..<3 {
+                if i > 0 { try? await Task.sleep(for: .milliseconds(900)) }
+                buzz(.notification)
+            }
+        }
     }
 
     private func buzz(_ h: WKHapticType) { WKInterfaceDevice.current().play(h) }
@@ -245,7 +255,7 @@ final class Store: ObservableObject {
     func restOver() {
         guard session.restUntil != nil else { return }
         session.endRest()
-        WKInterfaceDevice.current().play(.notification)
+        call()
     }
 
     static func stagedRun(_ screen: String, now: Date) -> RunSession? {
