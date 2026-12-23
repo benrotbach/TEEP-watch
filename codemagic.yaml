@@ -10,6 +10,8 @@ workflows:
     scripts:
       - name: Project and simulators
         script: bash scripts/mac.sh prepare
+      - name: Does it compile
+        script: bash scripts/mac.sh compile
       - name: iPhone app, with the watch app inside
         ignore_failure: true
         script: bash scripts/mac.sh phone
@@ -35,6 +37,8 @@ workflows:
     scripts:
       - name: Project and simulators
         script: bash scripts/mac.sh prepare
+      - name: Does it compile
+        script: bash scripts/mac.sh compile
       - name: The pulse, four times
         script: bash scripts/mac.sh pulse
     artifacts:

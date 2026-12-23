@@ -238,7 +238,8 @@ final class Store: ObservableObject {
         if screen == "runstart" { return r }
         // 5:00 for a kilometer, or 4:30 in the picture of going too fast
         let speed = screen == "runfast" ? 1000.0 / 270 : 1000.0 / 295
-        let length = ["runwork": 760.0, "runfast": 760, "runrest": 860, "runeasy": 1104, "rundone": 1500][screen] ?? 0
+        let lengths: [String: Double] = ["runwork": 760, "runfast": 760, "runrest": 860, "runeasy": 1104, "rundone": 1500]
+        let length = lengths[screen] ?? 0
         let from = now.addingTimeInterval(-length)
         r.begin(now: from)
         for s in stride(from: 1.0, through: length, by: 1) { _ = r.tick(now: from.addingTimeInterval(s), distance: s * speed, pulse: 120) }

@@ -57,6 +57,11 @@ part() {
     defaults write "$G/.GlobalPreferences.plist" AppleLanguages -array he
     defaults write "$G/.GlobalPreferences.plist" AppleLocale he_IL
     ;;
+  # everything is compiled once, first, so that a mistake costs a minute and not ten
+  compile)
+    xcodebuild build "${P[@]}" -scheme Teep -destination "id=$PHONE" > build/compile.log 2>&1 && xcodebuild build-for-testing "${P[@]}" -scheme TeepWatch -destination "id=$WATCH" >> build/compile.log 2>&1 || {
+      grep -A3 "error:" build/compile.log | cut -c1-300 | head -60; tail -5 build/compile.log | cut -c1-300; return 1; }
+    ;;
   phone)
     xcodebuild build "${P[@]}" -scheme Teep -destination "id=$PHONE"
     A=build/dd/Build/Products/Debug-iphonesimulator/Teep.app
