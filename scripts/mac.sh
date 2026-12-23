@@ -65,7 +65,7 @@ part() {
     xcrun simctl install "$PHONE" $A
     xcrun simctl launch "$PHONE" com.teepapp.app
     sleep 25
-    xcrun simctl io "$PHONE" screenshot out/phone.png
+    xcrun simctl io "$PHONE" screenshot "$PWD/out"/phone.png
     xcrun simctl shutdown "$PHONE"
     ;;
   pictures)
@@ -76,7 +76,7 @@ part() {
     for s in start set rest next ask done none choose; do
       SIMCTL_CHILD_TEEP_SCREEN=$s xcrun simctl launch --terminate-running-process "$WATCH" com.teepapp.app.watchkitapp
       if [ "$s" = start ]; then sleep 15; else sleep 4; fi
-      xcrun simctl io "$WATCH" screenshot out/shots/$s.png
+      xcrun simctl io "$WATCH" screenshot "$PWD/out"/shots/$s.png
     done
     ;;
   measuring) run_test measuring MeasureTests ;;
