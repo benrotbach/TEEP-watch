@@ -13,7 +13,8 @@ final class Store: ObservableObject {
     /// What TEEP on the phone said last, if it is about today.
     @Published private(set) var plan: DayPlan?
     private let link = PhoneLink()
-    @Published var saved = false
+    /// The summary was closed. Kept, so that it does not come back when the app is opened again the same day.
+    @Published var saved = false { didSet { if keep { UserDefaults.standard.set(saved, forKey: "saved") } } }
     private let key = "session"
     private let keep: Bool
     let meter: Meter
@@ -41,6 +42,7 @@ final class Store: ObservableObject {
         } else {
             session = Session(plan: [], started: now)
         }
+        saved = UserDefaults.standard.bool(forKey: "saved")
         if let d = UserDefaults.standard.data(forKey: "plan") { plan = DayPlan.read(d) }
         if let d = UserDefaults.standard.data(forKey: "run") { run = try? JSONDecoder().decode(RunSession.self, from: d) }
         refresh()
@@ -318,22 +320,23 @@ struct MainView: View {
     private var title: String {
         if let r = store.run {
             if !r.begun { return "היום" }
-            guard let s = r.step else { return "סיום" }
+            guard let s = r.step else { return store.saved ? "היום" : "סיום" }
             if let i = s.i, let n = s.of { return "\(s.n) \u{2066}\(i)/\(n)\u{2069}" }
             return s.n
         }
         let s = store.session
         if !s.begun { return "היום" }
-        if s.finished { return "סיום" }
+        if s.finished { return store.saved && s.asking == nil ? "היום" : "סיום" }
         return s.restUntil != nil ? "מנוחה" : "סט \(s.setsDone + 1) מתוך \(s.exercise?.sets ?? 0)"
     }
 
     @ViewBuilder private var today: some View {
         if let r = store.run {
-            if !r.begun { StartView() } else if r.finished { RunDoneView(run: r) } else { RunView(run: r) }
+            if !r.begun || (r.finished && store.saved) { StartView() } else if r.finished { RunDoneView(run: r) } else { RunView(run: r) }
         }
         else if !store.session.begun { StartView() }
         else if store.session.finished && store.session.asking != nil { AskView() }
+        else if store.session.finished && store.saved { StartView() }
         else if store.session.finished { DoneView() }
         else if store.session.restUntil != nil { RestView() }
         else { SetView() }

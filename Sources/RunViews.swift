@@ -72,11 +72,7 @@ struct RunDoneView: View {
                 Fact(text: meter.calories > 0 ? String(meter.calories) : "—", name: "קלוריות")
             }
             .frame(maxHeight: .infinity)
-            if store.saved {
-                Text("נשמר בשעון").font(.system(size: 18, weight: .heavy)).frame(maxWidth: .infinity, minHeight: 46)
-            } else {
-                MainButton(title: "שמירה") { store.saved = true }.accessibilityIdentifier("save")
-            }
+            MainButton(title: "סיום") { store.saved = true }.handGestureShortcut(.primaryAction).accessibilityIdentifier("save")
         }
         .padding(.horizontal, 6)
     }

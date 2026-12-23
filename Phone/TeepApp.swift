@@ -44,6 +44,7 @@ final class Page: NSObject, ObservableObject {
     @Published private(set) var failed = false
     let view: WKWebView
     private var busy = false
+    private var waiting = false
     private let morning = MorningReader()
     /// The page has a plan, so the morning numbers have a use.
     private var hasPlan = false
@@ -99,8 +100,19 @@ final class Page: NSObject, ObservableObject {
                 guard let text = String(data: d, encoding: .utf8) else { WatchLink.shared.inbox.remove(d); continue }
                 let answer = try? await view.callAsyncJavaScript(
                     "return window.teepWatchIn?window.teepWatchIn(JSON.parse(text)):'later'", arguments: ["text": text], contentWorld: .page)
-                if let a = answer as? String, a == "ok" || a == "bad" { WatchLink.shared.inbox.remove(d) } else { return }
+                if let a = answer as? String, a == "ok" || a == "bad" { WatchLink.shared.inbox.remove(d) } else { again(); return }
             }
+        }
+    }
+
+    /// The page was not ready, for example because its own workout screen is open. It is asked again until it takes the workout.
+    private func again() {
+        guard !waiting else { return }
+        waiting = true
+        Task {
+            try? await Task.sleep(for: .seconds(3))
+            waiting = false
+            if UIApplication.shared.applicationState == .active { deliver() }
         }
     }
 }

@@ -76,6 +76,7 @@ struct StartView: View {
         return store.session.plan.isEmpty ? "עוד אין אימון" : "אימון כוח"
     }
     private var line: String {
+        if store.saved { return "כבר בוצע היום" }
         if let p = store.plan { return planLine(p) }
         if let r = store.run { return runLine(r.steps) }
         let s = store.session
@@ -310,11 +311,7 @@ struct DoneView: View {
                 fact(meter.calories, "קלוריות")
             }
             .frame(maxHeight: .infinity)
-            if store.saved {
-                Text("נשמר בשעון").font(.system(size: 18, weight: .heavy)).frame(maxWidth: .infinity, minHeight: 46)
-            } else {
-                MainButton(title: "שמירה") { store.saved = true }.accessibilityIdentifier("save")
-            }
+            MainButton(title: "סיום") { store.saved = true }.handGestureShortcut(.primaryAction).accessibilityIdentifier("save")
         }
         .padding(.horizontal, 6)
     }

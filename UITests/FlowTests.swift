@@ -28,7 +28,7 @@ final class FlowTests: XCTestCase {
         app.buttons["noAnswer"].tap()
         XCTAssertTrue(app.buttons["save"].waitForExistence(timeout: 10))
         app.buttons["save"].tap()
-        XCTAssertTrue(app.staticTexts["נשמר בשעון"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["כבר בוצע היום"].waitForExistence(timeout: 5))
     }
 
     func testOneMoreSet() {
@@ -60,7 +60,7 @@ final class FlowTests: XCTestCase {
         app.buttons["nextStep"].tap()
         XCTAssertTrue(app.staticTexts["done"].waitForExistence(timeout: 20), app.debugDescription)
         app.buttons["save"].tap()
-        XCTAssertTrue(app.staticTexts["נשמר בשעון"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["כבר בוצע היום"].waitForExistence(timeout: 5))
     }
 
     func testEndingEarly() {
