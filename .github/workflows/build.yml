@@ -84,12 +84,26 @@ jobs:
           if-no-files-found: ignore
       - name: A whole workout by tapping
         if: matrix.part == 'tapping'
-        run: xcodebuild test -project TeepWatch.xcodeproj -scheme TeepWatch -destination "id=$UDID" -derivedDataPath build/dd CODE_SIGN_IDENTITY=- -quiet -only-testing:TeepWatchUITests/FlowTests
+        run: xcodebuild test -project TeepWatch.xcodeproj -scheme TeepWatch -destination "id=$UDID" -derivedDataPath build/dd CODE_SIGN_IDENTITY=- -quiet -only-testing:TeepWatchUITests/FlowTests -resultBundlePath build/tests.xcresult
       - name: The pulse arrives
         if: matrix.part == 'measuring'
-        run: xcodebuild test -project TeepWatch.xcodeproj -scheme TeepWatch -destination "id=$UDID" -derivedDataPath build/dd CODE_SIGN_IDENTITY=- -quiet -only-testing:TeepWatchUITests/MeasureTests -resultBundlePath build/measuring.xcresult
+        run: xcodebuild test -project TeepWatch.xcodeproj -scheme TeepWatch -destination "id=$UDID" -derivedDataPath build/dd CODE_SIGN_IDENTITY=- -quiet -only-testing:TeepWatchUITests/MeasureTests -resultBundlePath build/tests.xcresult
+      - name: Why it failed
+        if: failure() && matrix.part != 'pictures'
+        run: |
+          xcrun xcresulttool get test-results tests --path build/tests.xcresult > build/why.json || true
+          python3 - <<'PY'
+          import json
+          def walk(n):
+              if n.get("nodeType") == "Failure Message": print(n["name"][:6000])
+              for c in n.get("children", []): walk(c)
+          for n in json.load(open("build/why.json"))["testNodes"]: walk(n)
+          PY
+          mkdir -p build/seen
+          xcrun xcresulttool export attachments --path build/tests.xcresult --output-path build/seen || true
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: failure() && matrix.part == 'measuring'
+        if: failure() && matrix.part != 'pictures'
         with:
-          name: measuring
-          path: build/measuring.xcresult
+          name: seen-${{ matrix.part }}
+          path: build/seen
+          if-no-files-found: ignore

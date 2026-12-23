@@ -36,8 +36,8 @@ final class FlowTests: XCTestCase {
         let app = XCUIApplication()
         app.launchEnvironment["TEEP_SCREEN"] = "set"
         app.launch()
-        XCTAssertTrue(app.buttons["menu"].waitForExistence(timeout: 30), app.debugDescription)
-        app.buttons["menu"].tap()
+        XCTAssertTrue(app.buttons["menu"].firstMatch.waitForExistence(timeout: 30), app.debugDescription)
+        app.buttons["menu"].firstMatch.tap()
         XCTAssertTrue(app.buttons["endNow"].waitForExistence(timeout: 10), app.debugDescription)
         app.buttons["endNow"].tap()
         XCTAssertTrue(app.buttons["save"].waitForExistence(timeout: 10), app.debugDescription)
@@ -53,18 +53,40 @@ final class MeasureTests: XCTestCase {
         XCTAssertTrue(app.buttons["begin"].waitForExistence(timeout: 30))
         app.buttons["begin"].tap()
         let pulse = app.descendants(matching: .any)["pulse"].firstMatch
-        let end = Date().addingTimeInterval(120)
-        while Date() < end {
-            if pulse.exists, pulse.label.rangeOfCharacter(from: .decimalDigits) != nil { return }
-            for name in ["Review", "סקירה", "בדיקה", "All Requested Data Below", "Next", "הבא", "Allow", "Done", "סיום", "אישור"] {
-                let b = app.buttons[name].firstMatch
-                if b.exists, b.isHittable { b.tap(); break }
-            }
-            sleep(2)
+        var step = 0
+        func look() {
+            step += 1
+            let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            shot.name = "step\(step)"
+            shot.lifetime = .keepAlways
+            add(shot)
         }
-        let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-        shot.lifetime = .keepAlways
-        add(shot)
-        XCTFail("no pulse. On the screen: " + app.debugDescription)
+        func press(_ y: Double) {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: y)).tap()
+            sleep(3)
+            look()
+        }
+        func arrived(_ seconds: Double) -> Bool {
+            let end = Date().addingTimeInterval(seconds)
+            while Date() < end {
+                if pulse.exists, pulse.label.rangeOfCharacter(from: .decimalDigits) != nil { return true }
+                sleep(1)
+            }
+            return false
+        }
+        // Apple's permission window belongs to another process, so it is pressed by place: review, then allow and go on, twice.
+        sleep(8)
+        look()
+        press(0.885)
+        for _ in 1...2 {
+            press(0.5)
+            app.swipeUp()
+            app.swipeUp()
+            press(0.885)
+        }
+        if arrived(45) { return }
+        look()
+        let windows = XCUIApplication(bundleIdentifier: "com.apple.Carousel").debugDescription
+        XCTFail("no pulse. On the screen: " + app.debugDescription + "\nSystem: " + windows)
     }
 }
