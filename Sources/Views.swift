@@ -65,15 +65,32 @@ struct PulseLine: View {
 
 struct StartView: View {
     @EnvironmentObject var store: Store
+    private var title: String {
+        if let p = store.plan { return p.title }
+        return store.session.plan.isEmpty ? "עוד אין אימון" : "אימון כוח"
+    }
+    private var line: String {
+        let s = store.session
+        if store.plan?.done == true { return "כבר בוצע היום" }
+        if !s.plan.isEmpty { return "\(s.plan.count) תרגילים · \(s.totalSets) סטים" }
+        switch store.plan?.kind {
+        case "rest": return "היום נחים"
+        case .some: return "האימון הזה עוד לא בשעון"
+        case nil: return "פותחים את TEEP באייפון, והאימון של היום יגיע לכאן"
+        }
+    }
     var body: some View {
         let s = store.session
         VStack(spacing: 6) {
             VStack(spacing: 4) {
-                Text("אימון כוח").font(.system(size: 25, weight: .heavy))
-                Text("\(s.plan.count) תרגילים · \(s.totalSets) סטים").font(.system(size: 15)).foregroundStyle(Color.dim)
+                Text(title).font(.system(size: 25, weight: .heavy)).lineLimit(2).minimumScaleFactor(0.7)
+                Text(line).font(.system(size: 15)).foregroundStyle(Color.dim)
             }
+            .multilineTextAlignment(.center)
             .frame(maxHeight: .infinity)
-            MainButton(title: "מתחילים") { store.begin() }.handGestureShortcut(.primaryAction).accessibilityIdentifier("begin")
+            if store.canBegin {
+                MainButton(title: "מתחילים") { store.begin() }.handGestureShortcut(.primaryAction).accessibilityIdentifier("begin")
+            }
         }
         .padding(.horizontal, 6)
     }
@@ -123,7 +140,7 @@ struct SetView: View {
             PulseLine()
             HStack(spacing: 8) {
                 Button { pick(.weight) } label: {
-                    NumberBox(value: s.weight == 0 ? "—" : weightText(s.weight), unit: s.weight == 0 ? "משקל גוף" : "ק״ג", on: field == .weight)
+                    NumberBox(value: s.choosing ? "?" : s.weight == 0 ? "—" : weightText(s.weight), unit: s.choosing ? "ק״ג" : s.weight == 0 ? "משקל גוף" : "ק״ג", on: field == .weight)
                 }
                 .accessibilityIdentifier("weight")
                 Button { pick(.reps) } label: {
@@ -135,7 +152,7 @@ struct SetView: View {
             .focusable()
             .focused($focused)
             .digitalCrownRotation($crown, from: bottom, through: top, by: 1, sensitivity: .low, isContinuous: false, isHapticFeedbackEnabled: true)
-            MainButton(title: "סיימתי סט") { store.finishSet() }.handGestureShortcut(.primaryAction).accessibilityIdentifier("finish")
+            MainButton(title: s.choosing ? "מסובבים למשקל" : "סיימתי סט") { store.finishSet() }.opacity(s.choosing ? 0.55 : 1).handGestureShortcut(.primaryAction).accessibilityIdentifier("finish")
         }
         .padding(.horizontal, 6)
         .onAppear { pick(.weight) }
@@ -151,7 +168,7 @@ struct SetView: View {
     private func turn(_ n: Int) {
         if field == .weight {
             let w = Session.ladder[min(max(n, 0), Session.ladder.count - 1)]
-            if w != store.session.weight { store.session.weight = w }
+            if w != store.session.weight { store.session.weight = w; store.session.choosing = false }
         } else {
             let r = min(max(n, 1), 100)
             if r != store.session.reps { store.session.reps = r }
@@ -184,7 +201,7 @@ struct RestView: View {
             } else {
             VStack(spacing: 0) {
                 Text(s.setsDone == 0 ? "הבא: \(s.exercise?.name ?? "")" : "הבא: סט \(s.setsDone + 1) מתוך \(s.exercise?.sets ?? 0)")
-                Text(s.weight == 0 ? "משקל גוף · \(s.reps) חזרות" : "\(weightText(s.weight)) ק״ג · \(s.reps) חזרות")
+                Text(s.choosing ? "בוחרים משקל · \(s.reps) חזרות" : s.weight == 0 ? "משקל גוף · \(s.reps) חזרות" : "\(weightText(s.weight)) ק״ג · \(s.reps) חזרות")
             }
             .font(.system(size: 14)).lineLimit(1).minimumScaleFactor(0.75)
             .frame(maxHeight: .infinity)

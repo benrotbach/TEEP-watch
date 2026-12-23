@@ -3,16 +3,36 @@ options:
   bundleIdPrefix: com.teepapp
   deploymentTarget:
     watchOS: "11.0"
+    iOS: "18.0"
 settings:
   base:
     SWIFT_VERSION: "5.0"
     MARKETING_VERSION: "0.1"
     CURRENT_PROJECT_VERSION: "1"
 targets:
+  Teep:
+    type: application
+    platform: iOS
+    sources: [Phone, Shared]
+    dependencies:
+      - target: TeepWatch
+    info:
+      path: build/Phone-Info.plist
+      properties:
+        CFBundleDisplayName: TEEP
+        CFBundleDevelopmentRegion: he
+        CFBundleLocalizations: [he]
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        WKAppBoundDomains: [teepapp.com]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.teepapp.app
+        TARGETED_DEVICE_FAMILY: "1"
   TeepWatch:
     type: application
     platform: watchOS
-    sources: [Sources]
+    sources: [Sources, Shared]
     info:
       path: build/Info.plist
       properties:
@@ -20,13 +40,13 @@ targets:
         CFBundleDevelopmentRegion: he
         CFBundleLocalizations: [he]
         WKApplication: true
-        WKWatchOnly: true
+        WKCompanionAppBundleIdentifier: com.teepapp.app
         WKBackgroundModes: [workout-processing]
         NSHealthShareUsageDescription: "כדי להראות דופק וקלוריות בזמן האימון. הנתונים נשארים אצלך."
         NSHealthUpdateUsageDescription: "כדי לשמור את האימון באפליקציית הבריאות שלך."
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.teepapp.watch
+        PRODUCT_BUNDLE_IDENTIFIER: com.teepapp.app.watchkitapp
         TARGETED_DEVICE_FAMILY: "4"
         CODE_SIGN_ENTITLEMENTS: Sources/TeepWatch.entitlements
   TeepWatchUITests:
@@ -37,10 +57,14 @@ targets:
       - target: TeepWatch
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.teepapp.watch.uitests
+        PRODUCT_BUNDLE_IDENTIFIER: com.teepapp.app.watchuitests
         GENERATE_INFOPLIST_FILE: "YES"
         TEST_TARGET_NAME: TeepWatch
 schemes:
+  Teep:
+    build:
+      targets:
+        Teep: all
   TeepWatch:
     build:
       targets:

@@ -8,6 +8,8 @@ struct Exercise: Codable, Equatable {
     /// The last time: weight and reps of the first set.
     var lastWeight: Double?
     var lastReps: Int?
+    /// The weight is not known yet and has to be chosen before the first set.
+    var choose = false
 }
 
 /// How many reps were left in the tank, with the same values as TEEP: 0, 1 (one or two), 3 (three or more).
@@ -22,7 +24,12 @@ struct SetLog: Codable, Equatable {
 
 /// One workout: what is planned, what was done and where we are. No screen code, so it is tested on its own.
 struct Session: Codable, Equatable {
-    static let restSeconds: TimeInterval = 90
+    var id = UUID().uuidString
+    /// The day in TEEP that this workout belongs to.
+    var day = ""
+    /// Already on its way to the phone.
+    var sent = false
+    var rest: TimeInterval = 90
 
     var plan: [Exercise]
     var logs: [SetLog] = []
@@ -34,13 +41,28 @@ struct Session: Codable, Equatable {
     var reps: Int
     var effort: [String: Effort] = [:]
     var restUntil: Date?
-    var restLength: TimeInterval = Session.restSeconds
+    var restLength: TimeInterval = 90
+    var choosing = false
 
     init(plan: [Exercise], started: Date) {
         self.plan = plan
         self.started = started
         weight = plan.first?.weight ?? 0
         reps = plan.first?.reps ?? 0
+        choosing = plan.first?.choose ?? false
+    }
+
+    init(_ p: DayPlan, started: Date) {
+        self.init(plan: p.ex.map { Exercise(name: $0.n, weight: $0.w ?? 0, reps: $0.r, sets: $0.s, lastWeight: $0.lw, lastReps: $0.lr, choose: $0.w == nil) }, started: started)
+        day = p.day
+        rest = p.rest
+        restLength = p.rest
+    }
+
+    /// What goes back to TEEP. Nothing when no set was done.
+    var result: WorkoutResult? {
+        guard !logs.isEmpty, !day.isEmpty else { return nil }
+        return WorkoutResult(id: id, day: day, sets: logs.map { .init(n: $0.name, w: $0.weight, r: $0.reps) }, eff: effort.mapValues(\.rawValue))
     }
 
     var finished: Bool { index >= plan.count }
@@ -76,7 +98,7 @@ struct Session: Codable, Equatable {
     }
 
     mutating func finishSet(now: Date) {
-        guard let e = exercise, restUntil == nil else { return }
+        guard let e = exercise, restUntil == nil, !choosing else { return }
         logs.append(SetLog(name: e.name, weight: weight, reps: reps, at: now))
         setsDone += 1
         if setsDone >= e.sets {
@@ -85,10 +107,11 @@ struct Session: Codable, Equatable {
             if let next = exercise {
                 weight = next.weight
                 reps = next.reps
+                choosing = next.choose
             }
         }
         if !finished {
-            restLength = Session.restSeconds
+            restLength = rest
             restUntil = now.addingTimeInterval(restLength)
         }
     }

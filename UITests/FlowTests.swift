@@ -52,6 +52,7 @@ final class MeasureTests: XCTestCase {
     func testPulseArrives() {
         continueAfterFailure = false
         let app = XCUIApplication()
+        app.launchEnvironment["TEEP_SAMPLE"] = "1"
         app.launch()
         XCTAssertTrue(app.buttons["begin"].waitForExistence(timeout: 30))
         app.buttons["begin"].tap()

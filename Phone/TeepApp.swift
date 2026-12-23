@@ -1,0 +1,121 @@
+import SwiftUI
+import WebKit
+
+/// TEEP on the iPhone: the site itself, and a link to the watch.
+@main
+struct TeepApp: App {
+    @StateObject private var page = Page()
+    @Environment(\.scenePhase) private var phase
+
+    init() { WatchLink.shared.start() }
+
+    var body: some Scene {
+        WindowGroup {
+            ZStack {
+                Color(red: 13 / 255, green: 12 / 255, blue: 10 / 255).ignoresSafeArea()
+                WebPage(view: page.view)
+                if page.failed {
+                    VStack(spacing: 16) {
+                        Text("אין חיבור לרשת").font(.title2.bold())
+                        Button("לנסות שוב") { page.load() }
+                            .font(.headline).foregroundStyle(.black).padding(.horizontal, 28).padding(.vertical, 14)
+                            .background(Color(red: 215 / 255, green: 1, blue: 46 / 255))
+                    }
+                    .foregroundStyle(.white)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(Color(red: 13 / 255, green: 12 / 255, blue: 10 / 255))
+                }
+            }
+            .environment(\.layoutDirection, .rightToLeft)
+            .onChange(of: phase) { _, p in if p == .active { page.refresh() } }
+        }
+    }
+}
+
+struct WebPage: UIViewRepresentable {
+    let view: WKWebView
+    func makeUIView(context: Context) -> WKWebView { view }
+    func updateUIView(_ v: WKWebView, context: Context) {}
+}
+
+@MainActor
+final class Page: NSObject, ObservableObject {
+    static let host = "teepapp.com"
+    @Published private(set) var failed = false
+    let view: WKWebView
+    private var busy = false
+
+    override init() {
+        let c = WKWebViewConfiguration()
+        // Only TEEP's own address, which is also what lets the page work with no network.
+        c.limitsNavigationsToAppBoundDomains = true
+        c.allowsInlineMediaPlayback = true
+        view = WKWebView(frame: .zero, configuration: c)
+        super.init()
+        c.userContentController.add(self, name: "teep")
+        view.navigationDelegate = self
+        view.uiDelegate = self
+        view.isOpaque = false
+        view.backgroundColor = .clear
+        view.allowsBackForwardNavigationGestures = true
+        WatchLink.shared.arrived = { [weak self] in self?.deliver() }
+        load()
+    }
+
+    func load() {
+        failed = false
+        view.load(URLRequest(url: URL(string: "https://\(Page.host)/")!))
+    }
+
+    /// Back in front: the plan goes to the watch again, and waiting workouts go to the page.
+    func refresh() {
+        view.evaluateJavaScript("window.teepWatchOut&&window.teepWatchOut();0")
+        deliver()
+    }
+
+    /// A workout leaves the phone's inbox only after the page has answered.
+    func deliver() {
+        guard !busy, view.url?.host == Page.host else { return }
+        busy = true
+        Task {
+            defer { busy = false }
+            for d in WatchLink.shared.inbox.all {
+                guard let text = String(data: d, encoding: .utf8) else { WatchLink.shared.inbox.remove(d); continue }
+                let answer = try? await view.callAsyncJavaScript(
+                    "return window.teepWatchIn?window.teepWatchIn(JSON.parse(text)):'later'", arguments: ["text": text], contentWorld: .page)
+                if let a = answer as? String, a == "ok" || a == "bad" { WatchLink.shared.inbox.remove(d) } else { return }
+            }
+        }
+    }
+}
+
+extension Page: WKScriptMessageHandler {
+    func userContentController(_ c: WKUserContentController, didReceive m: WKScriptMessage) {
+        let from = m.frameInfo.securityOrigin
+        guard m.frameInfo.isMainFrame, from.host == Page.host, from.protocol == "https",
+              let d = (m.body as? String)?.data(using: .utf8), DayPlan.read(d) != nil else { return }
+        WatchLink.shared.send(plan: d)
+        deliver()
+    }
+}
+
+extension Page: WKNavigationDelegate, WKUIDelegate {
+    func webView(_ v: WKWebView, decidePolicyFor a: WKNavigationAction) async -> WKNavigationActionPolicy {
+        guard let u = a.request.url else { return .cancel }
+        if u.host == Page.host && u.scheme == "https" { return .allow }
+        if u.scheme == "about" || u.scheme == "blob" { return .allow }
+        if a.navigationType == .linkActivated, ["https", "mailto"].contains(u.scheme) { await UIApplication.shared.open(u) }
+        return .cancel
+    }
+    /// Links that ask for a new window: TEEP's own pages open here, the rest in Safari.
+    func webView(_ v: WKWebView, createWebViewWith c: WKWebViewConfiguration, for a: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
+        guard let u = a.request.url else { return nil }
+        if u.host == Page.host { v.load(a.request) } else if u.scheme == "https" { UIApplication.shared.open(u) }
+        return nil
+    }
+    func webView(_ v: WKWebView, didFinish n: WKNavigation!) { failed = false; refresh() }
+    func webView(_ v: WKWebView, didFailProvisionalNavigation n: WKNavigation!, withError e: Error) {
+        if (e as NSError).code != NSURLErrorCancelled { failed = true }
+    }
+    func webViewWebContentProcessDidTerminate(_ v: WKWebView) { v.reload() }
+}
