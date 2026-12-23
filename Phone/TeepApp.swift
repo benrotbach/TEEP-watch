@@ -142,7 +142,27 @@ extension Page: WKNavigationDelegate, WKUIDelegate {
         if u.host == Page.host { v.load(a.request) } else if u.scheme == "https" { UIApplication.shared.open(u) }
         return nil
     }
-    func webView(_ v: WKWebView, didFinish n: WKNavigation!) { failed = false; refresh() }
+    func webView(_ v: WKWebView, didFinish n: WKNavigation!) {
+        failed = false
+        refresh()
+        #if DEBUG
+        probe()
+        #endif
+    }
+    #if DEBUG
+    /// For the check on the simulator: does the live page answer when a workout is handed to it? An empty one has to be refused with "bad".
+    private func probe() {
+        Task {
+            var said: String
+            do {
+                let a = try await view.callAsyncJavaScript(
+                    "return window.teepWatchIn?window.teepWatchIn(JSON.parse(text)):'no door'", arguments: ["text": "{}"], contentWorld: .page)
+                said = a as? String ?? "no answer"
+            } catch { said = "error: \(error)" }
+            try? said.write(to: URL.documentsDirectory.appending(path: "probe.txt"), atomically: true, encoding: .utf8)
+        }
+    }
+    #endif
     func webView(_ v: WKWebView, didFailProvisionalNavigation n: WKNavigation!, withError e: Error) {
         if (e as NSError).code != NSURLErrorCancelled { failed = true }
     }

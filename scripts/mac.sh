@@ -73,7 +73,10 @@ part() {
     xcrun simctl launch "$PHONE" com.teepapp.teep
     sleep 25
     xcrun simctl io "$PHONE" screenshot "$PWD/out"/phone.png
+    local said=$(cat "$(xcrun simctl get_app_container "$PHONE" com.teepapp.teep data)/Documents/probe.txt" || true)
+    echo "THE PAGE ANSWERS: $said"
     xcrun simctl shutdown "$PHONE"
+    [ "$said" = bad ]
     ;;
   pictures)
     xcodebuild build "${P[@]}" -scheme TeepWatch -destination "id=$WATCH"
