@@ -93,8 +93,9 @@ final class MeasureTests: XCTestCase {
             sleep(1)
             look()
         }
-        if arrived(45) { return }
+        let came = arrived(45)
         look()
+        if came { return }
         XCTFail("no pulse. On the screen: " + app.debugDescription + "\nSystem: " + system.debugDescription)
     }
 }
