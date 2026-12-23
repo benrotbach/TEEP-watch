@@ -73,7 +73,11 @@ part() {
     xcrun simctl launch "$PHONE" com.teepapp.teep
     sleep 25
     xcrun simctl io "$PHONE" screenshot "$PWD/out"/phone.png
-    local said=$(cat "$(xcrun simctl get_app_container "$PHONE" com.teepapp.teep data)/Documents/probe.txt" || true)
+    # a simulator that has just started may need a long time to load the page
+    local said="" f="$(xcrun simctl get_app_container "$PHONE" com.teepapp.teep data)/Documents/probe.txt"
+    for i in $(seq 30); do [ -f "$f" ] && break; sleep 3; done
+    said=$(cat "$f" || true)
+    xcrun simctl io "$PHONE" screenshot "$PWD/out"/phone-later.png
     echo "THE PAGE ANSWERS: $said"
     xcrun simctl shutdown "$PHONE"
     [ "$said" = bad ]
