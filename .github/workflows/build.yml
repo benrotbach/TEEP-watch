@@ -22,7 +22,7 @@ jobs:
       - name: Rules of the workout
         run: |
           mkdir -p build
-          swiftc Shared/Messages.swift Sources/Session.swift Sources/RunSession.swift Tests/main.swift -o build/rules
+          swiftc Shared/Messages.swift Shared/Today.swift Sources/Session.swift Sources/RunSession.swift Tests/main.swift -o build/rules
           build/rules
   watch:
     if: github.event_name == 'workflow_dispatch' # the Mac checks run on Codemagic (codemagic.yaml); here only by hand
@@ -80,7 +80,7 @@ jobs:
         run: |
           mkdir -p shots
           xcrun simctl install "$UDID" build/dd/Build/Products/Debug-watchsimulator/TeepWatch.app
-          for s in start set rest next ask done none choose runstart runwork runfast runrest runeasy rundone; do
+          for s in start set rest next ask done none choose runstart runwork runfast runrest runeasy rundone face; do
             SIMCTL_CHILD_TEEP_SCREEN=$s xcrun simctl launch --terminate-running-process "$UDID" com.teepapp.app.watchkitapp
             if [ "$s" = start ]; then sleep 15; else sleep 4; fi
             xcrun simctl io "$UDID" screenshot "shots/$s.png"

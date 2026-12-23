@@ -1,5 +1,6 @@
 import SwiftUI
 import WatchKit
+import WidgetKit
 
 @MainActor
 final class Store: ObservableObject {
@@ -57,6 +58,16 @@ final class Store: ObservableObject {
         plan = p
         if let d = try? JSONEncoder().encode(p) { UserDefaults.standard.set(d, forKey: "plan") }
         refresh()
+        showOnFace()
+    }
+
+    /// The watch face shows the same plan. After a workout it says done at once, without waiting for the phone.
+    private func showOnFace(done: Bool = false) {
+        guard keep else { return }
+        var p = plan
+        if done { p?.done = true }
+        Today.write(p)
+        WidgetCenter.shared.reloadAllTimelines()
     }
 
     /// Puts today's workout on the screen. A workout that is going on is never touched.
@@ -92,6 +103,7 @@ final class Store: ObservableObject {
         guard keep, session.begun, session.finished, session.asking == nil, !session.sent, let r = session.result else { return }
         link.send(r)
         session.sent = true
+        showOnFace(done: true)
     }
 
     var canBegin: Bool { if let r = run { return !r.begun && plan?.done != true }; return !session.begun && !session.plan.isEmpty && plan?.done != true }
@@ -149,7 +161,7 @@ final class Store: ObservableObject {
         guard var r = run else { return }
         r.end(now: now)
         clock?.cancel()
-        if keep, !r.sent, let w = r.result(pulse: meter.average, highest: meter.highest) { link.send(w); r.sent = true }
+        if keep, !r.sent, let w = r.result(pulse: meter.average, highest: meter.highest) { link.send(w); r.sent = true; showOnFace(done: true) }
         run = r
         keepRun()
         buzz(.success)
@@ -298,18 +310,26 @@ struct MainView: View {
         return s.restUntil != nil ? "מנוחה" : "סט \(s.setsDone + 1) מתוך \(s.exercise?.sets ?? 0)"
     }
 
+    @ViewBuilder private var today: some View {
+        if let r = store.run {
+            if !r.begun { StartView() } else if r.finished { RunDoneView(run: r) } else { RunView(run: r) }
+        }
+        else if !store.session.begun { StartView() }
+        else if store.session.finished && store.session.asking != nil { AskView() }
+        else if store.session.finished { DoneView() }
+        else if store.session.restUntil != nil { RestView() }
+        else { SetView() }
+    }
+
     var body: some View {
         // The height is given, so a full screen reaches the bottom edge just like a half empty one.
         GeometryReader { g in
             ZStack {
-                if let r = store.run {
-                    if !r.begun { StartView() } else if r.finished { RunDoneView(run: r) } else { RunView(run: r) }
-                }
-                else if !store.session.begun { StartView() }
-                else if store.session.finished && store.session.asking != nil { AskView() }
-                else if store.session.finished { DoneView() }
-                else if store.session.restUntil != nil { RestView() }
-                else { SetView() }
+                #if DEBUG
+                if ProcessInfo.processInfo.environment["TEEP_SCREEN"] == "face" { FaceSheet() } else { today }
+                #else
+                today
+                #endif
             }
             .frame(width: g.size.width, height: g.size.height + g.safeAreaInsets.bottom - 7)
         }
@@ -336,3 +356,23 @@ struct MainView: View {
         .containerBackground(Color.ink, for: .navigation)
     }
 }
+
+#if DEBUG
+/// The looks of the watch face, for the pictures.
+struct FaceSheet: View {
+    var body: some View {
+        VStack(spacing: 10) {
+            FaceWide(plan: plan("strength", "אימון כוח", ex: 4))
+            FaceWide(plan: plan("run", "3×400 מ׳", run: RunSession.sample))
+            FaceWide(plan: nil)
+            HStack(spacing: 16) {
+                FaceRound(plan: plan("strength", "")); FaceRound(plan: plan("run", "")); FaceRound(plan: plan("rest", "")); FaceRound(plan: plan("other", ""))
+            }
+        }
+        .padding(.horizontal, 12)
+    }
+    private func plan(_ kind: String, _ title: String, ex: Int = 0, run: [RunStep]? = nil) -> DayPlan {
+        DayPlan(v: 1, day: "2026-01-01", title: title, kind: kind, done: false, rest: 90, ex: (0..<ex).map { .init(n: "\($0)", w: 40, r: 8, s: 3) }, run: run)
+    }
+}
+#endif

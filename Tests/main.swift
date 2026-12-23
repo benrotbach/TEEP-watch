@@ -136,5 +136,13 @@ check(try JSONDecoder().decode(WorkoutResult.self, from: JSONEncoder().encode(ra
 check(paceText(295) == "4:55" && metersText(400) == "400 מ׳" && metersText(6000) == "6 ק״מ" && metersText(1240) == "1.24 ק״מ", "pace and distance text")
 var tz = Calendar(identifier: .gregorian); tz.timeZone = TimeZone(identifier: "Asia/Jerusalem")!
 check(dayText(Date(timeIntervalSince1970: 1_798_063_200), tz) == "2026-12-24", "the day goes by the local clock")
+// The watch face
+let shelf = UserDefaults(suiteName: "teep-tests")!
+shelf.set(Data(runPage.utf8), forKey: "today")
+let noon = tz.date(from: DateComponents(year: 2026, month: 12, day: 20, hour: 12))!
+check(Today.read(on: noon, tz, from: shelf)?.title == "אינטרוולים", "the face shows the plan of today")
+check(Today.read(on: noon.addingTimeInterval(86_400), tz, from: shelf) == nil, "and nothing the day after")
+shelf.removePersistentDomain(forName: "teep-tests")
+check(planLine(runDay) == "2 חזרות של 400 מ׳" && planLine(day) == "3 תרגילים · 4 סטים", "one line for each kind of day")
 print(failed == 0 ? "ALL PASSED" : "\(failed) FAILED")
 exit(failed == 0 ? 0 : 1)

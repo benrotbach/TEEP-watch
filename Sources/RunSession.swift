@@ -157,9 +157,3 @@ func paceText(_ s: Double) -> String {
     let n = Int(s.rounded())
     return String(format: "%d:%02d", n / 60, n % 60)
 }
-
-func metersText(_ m: Double) -> String {
-    if m < 1000 { return "\(Int(m.rounded())) מ׳" }
-    let k = (m / 10).rounded(.down) / 100
-    return (k == k.rounded() ? String(Int(k)) : String(format: k * 10 == (k * 10).rounded() ? "%.1f" : "%.2f", k)) + " ק״מ"
-}

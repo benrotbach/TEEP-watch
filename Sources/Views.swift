@@ -76,20 +76,10 @@ struct StartView: View {
         return store.session.plan.isEmpty ? "עוד אין אימון" : "אימון כוח"
     }
     private var line: String {
-        let s = store.session
-        if store.plan?.done == true { return "כבר בוצע היום" }
+        if let p = store.plan { return planLine(p) }
         if let r = store.run { return runLine(r.steps) }
-        if !s.plan.isEmpty { return "\(s.plan.count) תרגילים · \(s.totalSets) סטים" }
-        switch store.plan?.kind {
-        case "rest": return "היום נחים"
-        case .some: return "האימון הזה עוד לא בשעון"
-        case nil: return "פותחים את TEEP באייפון, והאימון של היום יגיע לכאן"
-        }
-    }
-    private func runLine(_ l: [RunStep]) -> String {
-        if let r = l.first(where: { $0.i != nil && $0.m != nil }), let m = r.m, let n = r.of { return "\(n) חזרות של \(metersText(m))" }
-        if let m = l.max(by: { ($0.m ?? 0) < ($1.m ?? 0) })?.m { return metersText(m) }
-        return "\(l.count) שלבים"
+        let s = store.session
+        return s.plan.isEmpty ? "פותחים את TEEP באייפון, והאימון של היום יגיע לכאן" : "\(s.plan.count) תרגילים · \(s.totalSets) סטים"
     }
     var body: some View {
         VStack(spacing: 6) {

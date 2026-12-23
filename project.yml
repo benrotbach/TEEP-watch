@@ -32,7 +32,9 @@ targets:
   TeepWatch:
     type: application
     platform: watchOS
-    sources: [Sources, Shared]
+    sources: [Sources, Shared, Face/FaceLook.swift]
+    dependencies:
+      - target: TeepFace
     info:
       path: build/Info.plist
       properties:
@@ -49,6 +51,23 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.teepapp.app.watchkitapp
         TARGETED_DEVICE_FAMILY: "4"
         CODE_SIGN_ENTITLEMENTS: Sources/TeepWatch.entitlements
+  TeepFace:
+    type: app-extension
+    platform: watchOS
+    sources: [Face, Shared]
+    info:
+      path: build/Face-Info.plist
+      properties:
+        CFBundleDisplayName: TEEP
+        CFBundleDevelopmentRegion: he
+        CFBundleLocalizations: [he]
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.teepapp.app.watchkitapp.face
+        TARGETED_DEVICE_FAMILY: "4"
+        CODE_SIGN_ENTITLEMENTS: Face/TeepFace.entitlements
   TeepWatchUITests:
     type: bundle.ui-testing
     platform: watchOS
