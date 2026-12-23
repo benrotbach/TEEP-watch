@@ -4,7 +4,10 @@ var failed = 0
 func check(_ ok: Bool, _ what: String) { print(ok ? "ok   " + what : "FAIL " + what); if !ok { failed += 1 } }
 
 let t0 = Date(timeIntervalSince1970: 1_800_000_000)
-var s = Session(plan: Session.sample, started: t0)
+var s = Session(plan: Session.sample, started: t0.addingTimeInterval(-600))
+s.begin(now: t0)
+s.begin(now: t0.addingTimeInterval(50))
+check(s.begun && s.started == t0, "the time counts from the first press on start")
 check(s.totalSets == 12, "12 sets planned")
 s.weight = 62.5
 s.finishSet(now: t0)
@@ -22,6 +25,10 @@ check(s.index == 1 && s.setsDone == 0 && s.weight == 50, "next exercise with its
 for i in 0..<9 { s.endRest(); s.finishSet(now: t0.addingTimeInterval(Double(i) * 200)) }
 check(s.finished && s.logs.count == 12 && s.restUntil == nil, "finished after 12 sets, with no rest")
 check(s.minutes == 27, "minutes from the start to the last set")
+var cut = Session(plan: Session.sample, started: t0)
+cut.finishSet(now: t0.addingTimeInterval(60))
+cut.endNow()
+check(cut.finished && cut.logs.count == 1 && cut.restUntil == nil, "ending early keeps the sets that were done")
 let copy = try JSONDecoder().decode(Session.self, from: JSONEncoder().encode(s))
 check(copy == s, "saving and loading gives the same workout")
 check(Session.ladder.prefix(8) == [0, 2, 4, 6, 8, 10, 12.5, 15], "weights go 2 to 10, then 2.5 steps")

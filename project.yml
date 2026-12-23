@@ -21,10 +21,14 @@ targets:
         CFBundleLocalizations: [he]
         WKApplication: true
         WKWatchOnly: true
+        WKBackgroundModes: [workout-processing]
+        NSHealthShareUsageDescription: "כדי להראות דופק וקלוריות בזמן האימון. הנתונים נשארים אצלך."
+        NSHealthUpdateUsageDescription: "כדי לשמור את האימון באפליקציית הבריאות שלך."
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.teepapp.watch
         TARGETED_DEVICE_FAMILY: "4"
+        CODE_SIGN_ENTITLEMENTS: Sources/TeepWatch.entitlements
   TeepWatchUITests:
     type: bundle.ui-testing
     platform: watchOS

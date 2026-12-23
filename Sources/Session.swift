@@ -21,6 +21,7 @@ struct Session: Codable, Equatable {
     var plan: [Exercise]
     var logs: [SetLog] = []
     var started: Date
+    var begun = false
     var index = 0
     var setsDone = 0
     var weight: Double
@@ -41,6 +42,19 @@ struct Session: Codable, Equatable {
     var minutes: Int {
         guard let last = logs.last?.at else { return 0 }
         return max(1, Int((last.timeIntervalSince(started) / 60).rounded()))
+    }
+
+    mutating func begin(now: Date) {
+        guard !begun else { return }
+        begun = true
+        started = now
+    }
+
+    /// Ends the workout before all the sets are done. What was done stays.
+    mutating func endNow() {
+        index = plan.count
+        setsDone = 0
+        restUntil = nil
     }
 
     mutating func finishSet(now: Date) {

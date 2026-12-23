@@ -7,10 +7,12 @@ final class Store: ObservableObject {
     @Published var saved = false
     private let key = "session"
     private let keep: Bool
+    let meter: Meter
 
     init() {
         let now = Date()
         let env = ProcessInfo.processInfo.environment
+        meter = Meter(screen: env["TEEP_SCREEN"])
         if let screen = env["TEEP_SCREEN"] {
             keep = false
             session = Store.staged(screen, now: now)
@@ -24,6 +26,7 @@ final class Store: ObservableObject {
         } else {
             session = Session(plan: Session.sample, started: now)
         }
+        if session.begun && !session.finished { measure() }
     }
 
     private func save() {
@@ -31,8 +34,28 @@ final class Store: ObservableObject {
         UserDefaults.standard.set(d, forKey: key)
     }
 
+    private func measure() {
+        let from = session.started
+        Task { await meter.start(at: from) }
+    }
+
+    func begin() {
+        session.begin(now: Date())
+        WKInterfaceDevice.current().play(.start)
+        measure()
+    }
+
+    /// Ends early. With no set done there is nothing to keep, and the start screen comes back.
+    func endNow() {
+        let any = !session.logs.isEmpty
+        if any { session.endNow() } else { session = Session(plan: session.plan, started: Date()) }
+        WKInterfaceDevice.current().play(.stop)
+        Task { await meter.stop(keep: any) }
+    }
+
     func finishSet() {
         session.finishSet(now: Date())
+        if session.finished { Task { await meter.stop(keep: true) } }
         WKInterfaceDevice.current().play(session.finished ? .success : .click)
     }
 
@@ -45,6 +68,7 @@ final class Store: ObservableObject {
     /// Puts the app on one screen, for the pictures.
     static func staged(_ screen: String, now: Date) -> Session {
         var s = Session(plan: Session.sample, started: now.addingTimeInterval(-44 * 60))
+        s.begun = screen != "start"
         func sets(_ n: Int) { for _ in 0..<n { s.finishSet(now: now); s.endRest() } }
         switch screen {
         case "set": sets(1)
@@ -71,6 +95,7 @@ struct TeepWatchApp: App {
         WindowGroup {
             NavigationStack { MainView() }
                 .environmentObject(store)
+                .environmentObject(store.meter)
                 .environment(\.layoutDirection, .rightToLeft)
                 .environment(\.locale, Locale(identifier: "he"))
         }
@@ -79,25 +104,42 @@ struct TeepWatchApp: App {
 
 struct MainView: View {
     @EnvironmentObject var store: Store
+    @State private var asking = false
 
     private var title: String {
         let s = store.session
         if s.finished { return "סיום" }
+        if !s.begun { return "היום" }
         return s.restUntil != nil ? "מנוחה" : "סט \(s.setsDone + 1) מתוך \(s.exercise?.sets ?? 0)"
     }
 
     var body: some View {
         ZStack {
             if store.session.finished { DoneView() }
+            else if !store.session.begun { StartView() }
             else if store.session.restUntil != nil { RestView() }
             else { SetView() }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .padding(.bottom, 7)
         .ignoresSafeArea(.container, edges: .bottom)
+        .sheet(isPresented: $asking) { StopView() }
+        .font(.system(size: 15, weight: .semibold))
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
-                Text(title).font(.system(size: 15, weight: .semibold)).foregroundStyle(Color.dim).fixedSize()
+                if store.session.begun && !store.session.finished {
+                    Button { asking = true } label: {
+                        HStack(spacing: 5) {
+                            Text(title)
+                            Image(systemName: "ellipsis")
+                        }
+                        .fixedSize().padding(.vertical, 8).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("menu")
+                } else {
+                    Text(title).fixedSize()
+                }
             }
         }
         .foregroundStyle(Color.paper)

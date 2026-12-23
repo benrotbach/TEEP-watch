@@ -42,6 +42,64 @@ struct NumberBox: View {
     }
 }
 
+/// The pulse and the time since the start, in one small line.
+struct PulseLine: View {
+    @EnvironmentObject var store: Store
+    @EnvironmentObject var meter: Meter
+    var body: some View {
+        HStack(spacing: 14) {
+            HStack(spacing: 4) {
+                Image(systemName: "heart.fill").font(.system(size: 12)).foregroundStyle(Color.lime)
+                Text(meter.pulse > 0 ? String(meter.pulse) : "—").accessibilityIdentifier("pulse")
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel(meter.pulse > 0 ? "דופק \(meter.pulse)" : "אין עדיין דופק")
+            .accessibilityIdentifier("pulse")
+            TimelineView(.periodic(from: store.session.started, by: 1)) { t in
+                Text(clockText(max(0, t.date.timeIntervalSince(store.session.started).rounded(.down))))
+            }
+        }
+        .font(.system(size: 15, weight: .semibold)).monospacedDigit()
+    }
+}
+
+struct StartView: View {
+    @EnvironmentObject var store: Store
+    var body: some View {
+        let s = store.session
+        VStack(spacing: 6) {
+            VStack(spacing: 4) {
+                Text("אימון כוח").font(.system(size: 25, weight: .heavy))
+                Text("\(s.plan.count) תרגילים · \(s.totalSets) סטים").font(.system(size: 15)).foregroundStyle(Color.dim)
+            }
+            .frame(maxHeight: .infinity)
+            MainButton(title: "מתחילים") { store.begin() }.accessibilityIdentifier("begin")
+        }
+        .padding(.horizontal, 6)
+    }
+}
+
+struct StopView: View {
+    @EnvironmentObject var store: Store
+    @Environment(\.dismiss) private var dismiss
+    var body: some View {
+        let s = store.session
+        VStack(spacing: 8) {
+            Text("לסיים את האימון?").font(.system(size: 19, weight: .heavy))
+            Text(s.logs.isEmpty ? "עוד אין סטים, אז לא יישמר כלום" : "\(s.logs.count) מתוך \(s.totalSets) סטים. מה שעשית נשמר")
+                .font(.system(size: 14)).multilineTextAlignment(.center)
+            Button { dismiss(); store.endNow() } label: {
+                Text("לסיים עכשיו").font(.system(size: 16, weight: .semibold)).frame(maxWidth: .infinity, minHeight: 44)
+                    .overlay(Rectangle().strokeBorder(Color.dim, lineWidth: 1)).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain).accessibilityIdentifier("endNow")
+        }
+        .padding(.horizontal, 6)
+        .foregroundStyle(Color.paper)
+        .environment(\.layoutDirection, .rightToLeft)
+    }
+}
+
 struct SetView: View {
     enum Field { case weight, reps }
     @EnvironmentObject var store: Store
@@ -58,6 +116,7 @@ struct SetView: View {
             Text(s.exercise?.name ?? "").font(.system(size: 19, weight: .heavy))
                 .lineLimit(2).minimumScaleFactor(0.75).multilineTextAlignment(.center)
                 .frame(maxHeight: .infinity)
+            PulseLine()
             HStack(spacing: 8) {
                 Button { pick(.weight) } label: {
                     NumberBox(value: s.weight == 0 ? "—" : weightText(s.weight), unit: s.weight == 0 ? "משקל גוף" : "ק״ג", on: field == .weight)
@@ -115,6 +174,7 @@ struct RestView: View {
                     .frame(height: 6)
                 }
             }
+            PulseLine()
             VStack(spacing: 0) {
                 Text(s.setsDone == 0 ? "הבא: \(s.exercise?.name ?? "")" : "הבא: סט \(s.setsDone + 1) מתוך \(s.exercise?.sets ?? 0)")
                 Text(s.weight == 0 ? "משקל גוף · \(s.reps) חזרות" : "\(weightText(s.weight)) ק״ג · \(s.reps) חזרות")
@@ -150,17 +210,22 @@ struct RestView: View {
 
 struct DoneView: View {
     @EnvironmentObject var store: Store
+    @EnvironmentObject var meter: Meter
 
     var body: some View {
         let s = store.session
         VStack(spacing: 8) {
-            Text("כל הכבוד").font(.system(size: 25, weight: .heavy)).accessibilityIdentifier("done")
+            Text("כל הכבוד").font(.system(size: 22, weight: .heavy)).accessibilityIdentifier("done")
             HStack(spacing: 8) {
-                NumberBox(value: String(s.logs.count), unit: "סטים", size: 30)
-                NumberBox(value: String(s.minutes), unit: "דקות", size: 30)
+                NumberBox(value: String(s.logs.count), unit: s.logs.count >= s.totalSets ? "סטים" : "מתוך \(s.totalSets) סטים", size: 28)
+                NumberBox(value: String(s.minutes), unit: "דקות", size: 28)
             }
-            Text(s.logs.count >= s.totalSets ? "כל התרגילים בוצעו" : "\(s.logs.count) מתוך \(s.totalSets) סטים")
-                .font(.system(size: 14)).frame(maxHeight: .infinity)
+            HStack(spacing: 4) {
+                fact(meter.average, "דופק ממוצע")
+                fact(meter.highest, "דופק מרבי")
+                fact(meter.calories, "קלוריות")
+            }
+            .frame(maxHeight: .infinity)
             if store.saved {
                 Text("נשמר בשעון").font(.system(size: 18, weight: .heavy)).frame(maxWidth: .infinity, minHeight: 46)
             } else {
@@ -168,5 +233,13 @@ struct DoneView: View {
             }
         }
         .padding(.horizontal, 6)
+    }
+
+    private func fact(_ n: Int, _ name: String) -> some View {
+        VStack(spacing: 0) {
+            Text(n > 0 ? String(n) : "—").font(.system(size: 19, weight: .heavy)).monospacedDigit()
+            Text(name).font(.system(size: 12)).foregroundStyle(Color.dim).lineLimit(1).minimumScaleFactor(0.8)
+        }
+        .frame(maxWidth: .infinity)
     }
 }
