@@ -90,7 +90,7 @@ part() {
     boot "$WATCH"
     xcrun simctl install "$WATCH" build/dd/Build/Products/Debug-watchsimulator/TeepWatch.app
     mkdir -p out/shots
-    for s in start other otherplan set menu rest next ask done none choose runstart runwork runfast runrest runeasy rundone face; do
+    for s in ${SHOTS:-start other otherplan set menu rest next ask done none choose runstart runwork runfast runrest runeasy rundone face}; do
       SIMCTL_CHILD_TEEP_SCREEN=$s xcrun simctl launch --terminate-running-process "$WATCH" com.teepapp.teep.watchkitapp
       if [ "$s" = start ]; then sleep 15; else sleep 4; fi
       xcrun simctl io "$WATCH" screenshot "$PWD/out"/shots/$s.png
@@ -116,6 +116,8 @@ part() {
     [ $bad = 0 ]
     ;;
   tapping) run_test tapping FlowTests ;;
+  # only the choice of another workout: its pictures and its taps
+  other) SHOTS="start other otherplan" part pictures; run_test other FlowTests/testAnotherWorkout ;;
   # the whole workout, five times: does it ever stop in the middle?
   again) run_test again FlowTests/testWholeWorkout -test-iterations 5 ;;
   # the package as it goes to Apple, only without a signature

@@ -67,6 +67,19 @@ workflows:
         script: cat out/results.txt; ! grep failed out/results.txt
     artifacts:
       - out/**
+  other:
+    name: Another workout, pictures and taps
+    instance_type: mac_mini_m2
+    max_build_duration: 25
+    environment:
+      xcode: 26.4
+    scripts:
+      - name: Project and simulators
+        script: bash scripts/mac.sh prepare
+      - name: Pictures and taps
+        script: bash scripts/mac.sh other
+    artifacts:
+      - out/**
   package:
     name: Icon and package, not signed
     instance_type: mac_mini_m2

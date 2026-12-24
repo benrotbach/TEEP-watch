@@ -113,9 +113,22 @@ struct ChooseView: View {
     @State private var picked: DayPlan.Other?
 
     var body: some View {
+        // Down to the bottom edge, like the first screen.
+        GeometryReader { g in
+            page.frame(width: g.size.width, height: g.size.height + g.safeAreaInsets.bottom - 7)
+        }
+        #if DEBUG
+        .onAppear { if ProcessInfo.processInfo.environment["TEEP_SCREEN"] == "otherplan" { picked = store.others.first } }
+        #endif
+    }
+
+    /// "A" stays before the name: without the mark, a line that starts with a Latin letter runs from left to right.
+    private func name(_ o: DayPlan.Other) -> some View { Text("\u{200F}" + o.title).lineLimit(1).minimumScaleFactor(0.7) }
+
+    private var page: some View {
         VStack(spacing: 6) {
             if let o = picked {
-                Text(o.title).font(.system(size: 19, weight: .heavy)).lineLimit(1).minimumScaleFactor(0.7)
+                name(o).font(.system(size: 19, weight: .heavy))
                 ScrollView {
                     VStack(alignment: .leading, spacing: 6) {
                         if let r = o.run { row(runLine(r), r.count == 1 ? r[0].hr.map { "דופק עד \($0)" } ?? "בקצב נוח" : "\(r.count) שלבים") }
@@ -133,7 +146,7 @@ struct ChooseView: View {
                         ForEach(store.others) { o in
                             Button { picked = o } label: {
                                 VStack(alignment: .leading, spacing: 1) {
-                                    Text(o.title).font(.system(size: 17, weight: .heavy)).lineLimit(1).minimumScaleFactor(0.7)
+                                    name(o).font(.system(size: 17, weight: .heavy))
                                     Text(otherLine(o)).font(.system(size: 13)).foregroundStyle(Color.dim).lineLimit(1).minimumScaleFactor(0.8)
                                 }
                                 .padding(.horizontal, 10).frame(maxWidth: .infinity, minHeight: 50, alignment: .leading)
@@ -148,9 +161,6 @@ struct ChooseView: View {
         .padding(.horizontal, 6)
         .foregroundStyle(Color.paper)
         .environment(\.layoutDirection, .rightToLeft)
-        #if DEBUG
-        .onAppear { if ProcessInfo.processInfo.environment["TEEP_SCREEN"] == "otherplan" { picked = store.others.first } }
-        #endif
     }
 
     private func row(_ name: String, _ line: String) -> some View {
