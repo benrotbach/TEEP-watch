@@ -27,6 +27,8 @@ struct Session: Codable, Equatable {
     var id = UUID().uuidString
     /// The day in TEEP that this workout belongs to.
     var day = ""
+    /// "A", "B" or "F" when it was chosen on top of the plan of the day.
+    var extra: String?
     /// Already on its way to the phone.
     var sent = false
     var rest: TimeInterval = 90
@@ -53,16 +55,26 @@ struct Session: Codable, Equatable {
     }
 
     init(_ p: DayPlan, started: Date) {
-        self.init(plan: p.ex.map { Exercise(name: $0.n, weight: $0.w ?? 0, reps: $0.r, sets: $0.s, lastWeight: $0.lw, lastReps: $0.lr, choose: $0.w == nil) }, started: started)
-        day = p.day
-        rest = p.rest
-        restLength = p.rest
+        self.init(items: p.ex, day: p.day, rest: p.rest, started: started)
+    }
+
+    /// A workout that was chosen from the list.
+    init(_ o: DayPlan.Other, day: String, rest: TimeInterval, started: Date) {
+        self.init(items: o.ex, day: day, rest: rest, started: started)
+        extra = o.id
+    }
+
+    private init(items: [DayPlan.Item], day: String, rest: TimeInterval, started: Date) {
+        self.init(plan: items.map { Exercise(name: $0.n, weight: $0.w ?? 0, reps: $0.r, sets: $0.s, lastWeight: $0.lw, lastReps: $0.lr, choose: $0.w == nil) }, started: started)
+        self.day = day
+        self.rest = rest
+        restLength = rest
     }
 
     /// What goes back to TEEP. Nothing when no set was done.
     var result: WorkoutResult? {
         guard !logs.isEmpty, !day.isEmpty else { return nil }
-        return WorkoutResult(id: id, day: day, sets: logs.map { .init(n: $0.name, w: $0.weight, r: $0.reps) }, eff: effort.mapValues(\.rawValue))
+        return WorkoutResult(id: id, day: day, sets: logs.map { .init(n: $0.name, w: $0.weight, r: $0.reps) }, eff: effort.mapValues(\.rawValue), extra: extra)
     }
 
     var finished: Bool { index >= plan.count }

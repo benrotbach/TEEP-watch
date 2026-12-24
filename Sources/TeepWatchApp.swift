@@ -12,6 +12,11 @@ final class Store: ObservableObject {
     private var clock: Task<Void, Never>?
     /// What TEEP on the phone said last, if it is about today.
     @Published private(set) var plan: DayPlan?
+    /// The same, of any day: what can be chosen does not depend on the phone being near.
+    @Published private var last: DayPlan?
+    /// The day whose own workout was done on this watch. The phone may hear of it later.
+    @Published private var doneDay: String? { didSet { if keep { UserDefaults.standard.set(doneDay, forKey: "doneDay") } } }
+    @Published var choosing = false
     private let link = PhoneLink()
     /// The summary was closed. Kept, so that it does not come back when the app is opened again the same day.
     @Published var saved = false { didSet { if keep { UserDefaults.standard.set(saved, forKey: "saved") } } }
@@ -27,6 +32,7 @@ final class Store: ObservableObject {
             keep = false
             session = Store.staged(screen, now: now)
             run = Store.stagedRun(screen, now: now)
+            if ["start", "other", "otherplan", "otherflow"].contains(screen) { last = Store.samplePlan(now) }
             return
         }
         // For the test of the measuring: the invented workout, but with everything real around it.
@@ -43,7 +49,8 @@ final class Store: ObservableObject {
             session = Session(plan: [], started: now)
         }
         saved = UserDefaults.standard.bool(forKey: "saved")
-        if let d = UserDefaults.standard.data(forKey: "plan") { plan = DayPlan.read(d) }
+        if let d = UserDefaults.standard.data(forKey: "plan") { plan = DayPlan.read(d); last = plan }
+        doneDay = UserDefaults.standard.string(forKey: "doneDay")
         if let d = UserDefaults.standard.data(forKey: "run") { run = try? JSONDecoder().decode(RunSession.self, from: d) }
         refresh()
         link.start { [weak self] in self?.receive($0) }
@@ -58,6 +65,7 @@ final class Store: ObservableObject {
 
     private func receive(_ p: DayPlan) {
         plan = p
+        last = p
         if let d = try? JSONEncoder().encode(p) { UserDefaults.standard.set(d, forKey: "plan") }
         refresh()
         showOnFace()
@@ -105,10 +113,53 @@ final class Store: ObservableObject {
         guard keep, session.begun, session.finished, session.asking == nil, !session.sent, let r = session.result else { return }
         link.send(r)
         session.sent = true
+        if session.extra == nil { ownDone() }
+    }
+
+    private func ownDone() {
+        doneDay = dayText(Date())
         showOnFace(done: true)
     }
 
-    var canBegin: Bool { if let r = run { return !r.begun && plan?.done != true }; return !session.begun && !session.plan.isEmpty && plan?.done != true }
+    /// The workout of today itself was done.
+    var isDone: Bool { plan?.done == true || doneDay == dayText(Date()) }
+    var canBegin: Bool { if let r = run { return !r.begun && !isDone }; return !session.begun && !session.plan.isEmpty && !isDone }
+    private var busy: Bool { run.map { $0.begun && !$0.finished } ?? (session.begun && !session.finished) }
+
+    // MARK: another workout
+
+    /// What can be chosen now, whatever the plan of today says.
+    var others: [DayPlan.Other] { last?.others(today: dayText(Date()), done: isDone) ?? [] }
+
+    func start(_ o: DayPlan.Other) {
+        guard !busy else { return }
+        let now = Date()
+        saved = false
+        if let steps = o.run {
+            var r = RunSession(steps: steps, day: dayText(now), started: now)
+            r.extra = o.id
+            run = r
+            startRun()
+        } else {
+            run = nil
+            keepRun()
+            session = Session(o, day: dayText(now), rest: last?.rest ?? 90, started: now)
+            startSets()
+        }
+    }
+
+    /// The summary was closed. After a workout from the list, the workout of today comes back.
+    func close() {
+        if run.map({ $0.extra != nil }) ?? (session.extra != nil) { home() } else { saved = true }
+    }
+
+    private func home() {
+        run = nil
+        session = Session(plan: [], started: Date())
+        saved = false
+        keepRun()
+        refresh()
+    }
 
     private func measure() {
         let running = run != nil
@@ -173,7 +224,7 @@ final class Store: ObservableObject {
         guard var r = run else { return }
         r.end(now: now)
         clock?.cancel()
-        if keep, !r.sent, let w = r.result(pulse: meter.average, highest: meter.highest) { link.send(w); r.sent = true; showOnFace(done: true) }
+        if keep, !r.sent, let w = r.result(pulse: meter.average, highest: meter.highest) { link.send(w); r.sent = true; if r.extra == nil { ownDone() } }
         run = r
         keepRun()
         buzz(.success)
@@ -184,23 +235,30 @@ final class Store: ObservableObject {
         guard let r = run else { return }
         if r.distance >= 50 || r.laps.contains(where: { $0.t >= 60 }) { finishRun(now: Date()); return }
         clock?.cancel()
-        run = RunSession(steps: r.steps, day: r.day, started: Date())
-        keepRun()
+        if r.extra != nil { home() } else {
+            run = RunSession(steps: r.steps, day: r.day, started: Date())
+            keepRun()
+        }
         buzz(.stop)
         Task { await meter.stop(keep: false) }
     }
 
     func begin() {
         guard canBegin else { return }
-        if var r = run {
-            r.begin(now: Date())
-            run = r
-            keepRun()
-            buzz(.start)
-            measure()
-            tickOn()
-            return
-        }
+        if run != nil { startRun() } else { startSets() }
+    }
+
+    private func startRun() {
+        guard var r = run else { return }
+        r.begin(now: Date())
+        run = r
+        keepRun()
+        buzz(.start)
+        measure()
+        tickOn()
+    }
+
+    private func startSets() {
         session.begin(now: Date())
         WKInterfaceDevice.current().play(.start)
         measure()
@@ -210,7 +268,7 @@ final class Store: ObservableObject {
     func endNow() {
         if run != nil { endRunNow(); return }
         let any = !session.logs.isEmpty
-        if any { session.endNow() } else {
+        if any { session.endNow() } else if session.extra != nil { home() } else {
             var again = Session(plan: session.plan, started: Date())
             again.day = session.day
             again.rest = session.rest
@@ -276,11 +334,20 @@ final class Store: ObservableObject {
         return r
     }
 
+    /// An invented day of rest, with everything that can be chosen on it.
+    static func samplePlan(_ now: Date) -> DayPlan {
+        let a = Session.sample.map { DayPlan.Item(n: $0.name, w: $0.weight, r: $0.reps, s: $0.sets, lw: $0.lastWeight, lr: $0.lastReps) }
+        let b = [DayPlan.Item(n: "לחיצת רגליים במכונה", w: 80, r: 10, s: 1)]
+        return DayPlan(v: 1, day: dayText(now), title: "מנוחה", kind: "rest", done: false, rest: 90, ex: [],
+                       more: [.init(id: "A", title: "A · פלג גוף עליון", ex: a), .init(id: "B", title: "B · רגליים", ex: b),
+                              .init(id: "E", title: "ריצה קלה", ex: [], run: [RunStep(n: "ריצה", m: 6000, hr: 150)])])
+    }
+
     /// Puts the app on one screen, for the pictures.
     static func staged(_ screen: String, now: Date) -> Session {
         var s = Session(plan: Session.sample, started: now.addingTimeInterval(-44 * 60))
-        s.begun = screen != "start" && screen != "none"
-        if screen == "none" { return Session(plan: [], started: now) }
+        s.begun = screen != "start" && screen != "none" && !screen.hasPrefix("other")
+        if screen == "none" || screen.hasPrefix("other") { return Session(plan: [], started: now) }
         if screen == "choose" {
             s = Session(plan: [Exercise(name: "סקוואט במכונת סמית", weight: 0, reps: 8, sets: 3, choose: true)], started: s.started)
             s.begun = true
@@ -365,8 +432,9 @@ struct MainView: View {
             .frame(width: g.size.width, height: g.size.height + g.safeAreaInsets.bottom - 7)
         }
         .sheet(isPresented: $asking) { StopView() }
+        .sheet(isPresented: $store.choosing) { ChooseView().environmentObject(store) }
         #if DEBUG
-        .onAppear { if ProcessInfo.processInfo.environment["TEEP_SCREEN"] == "menu" { asking = true } }
+        .onAppear { if ProcessInfo.processInfo.environment["TEEP_SCREEN"] == "menu" { asking = true }; if ["other", "otherplan"].contains(ProcessInfo.processInfo.environment["TEEP_SCREEN"]) { store.choosing = true } }
         #endif
         .font(.system(size: 15, weight: .semibold))
         .toolbar {

@@ -48,6 +48,36 @@ final class FlowTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["חתירה בכבל בישיבה"].waitForExistence(timeout: 10), app.debugDescription)
     }
 
+    /// Another workout than the one of today: from the list to the summary, and back to the first screen.
+    func testAnotherWorkout() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["TEEP_SCREEN"] = "otherflow"
+        app.launch()
+        for ending in ["whole", "nothing done"] {
+            XCTAssertTrue(app.buttons["other"].waitForExistence(timeout: 30), app.debugDescription)
+            XCTAssertFalse(app.buttons["begin"].exists)
+            app.buttons["other"].tap()
+            XCTAssertTrue(app.buttons["pickB"].waitForExistence(timeout: 10), app.debugDescription)
+            app.buttons["pickB"].tap()
+            XCTAssertTrue(app.buttons["beginOther"].waitForExistence(timeout: 10), app.debugDescription)
+            app.buttons["beginOther"].tap()
+            XCTAssertTrue(app.buttons["finish"].waitForExistence(timeout: 10), app.debugDescription)
+            if ending == "whole" {
+                app.buttons["finish"].tap()
+                XCTAssertTrue(app.buttons["noAnswer"].waitForExistence(timeout: 10), app.debugDescription)
+                app.buttons["noAnswer"].tap()
+                XCTAssertTrue(app.buttons["save"].waitForExistence(timeout: 10), app.debugDescription)
+                app.buttons["save"].tap()
+            } else {
+                app.buttons["menu"].firstMatch.tap()
+                XCTAssertTrue(app.buttons["endNow"].waitForExistence(timeout: 10), app.debugDescription)
+                app.buttons["endNow"].tap()
+            }
+        }
+        XCTAssertTrue(app.buttons["other"].waitForExistence(timeout: 10), app.debugDescription)
+    }
+
     /// The name in the line carries marks of direction that cannot be seen, so only its end is compared.
     private func sets(_ app: XCUIApplication, _ n: Int) -> Bool {
         app.staticTexts.matching(NSPredicate(format: "identifier == 'setsNow' AND label ENDSWITH %@", "· \(n) סטים")).firstMatch.waitForExistence(timeout: 5)

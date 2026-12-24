@@ -14,11 +14,11 @@ struct Morning: Codable, Equatable {
         if self.rhr == nil && sleep == nil { return nil }
     }
 
-    /// By length only: seven hours and more is good, less than six is bad. Under two hours the watch was probably not worn.
+    /// By length only: six and a half hours and more is good, less than five and a half is bad. Under two hours the watch was probably not worn.
     static func quality(_ s: TimeInterval) -> String? {
         let h = s / 3600
         if h < 2 { return nil }
-        return h >= 7 ? "good" : h >= 6 ? "ok" : "bad"
+        return h >= 6.5 ? "good" : h >= 5.5 ? "ok" : "bad"
     }
 
     /// Time asleep, where the same minute from two sources counts once.

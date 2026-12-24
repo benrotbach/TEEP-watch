@@ -25,6 +25,13 @@ func runLine(_ l: [RunStep]) -> String {
     return "\(l.count) שלבים"
 }
 
+/// One short line under a workout that can be chosen.
+func otherLine(_ o: DayPlan.Other) -> String {
+    if let r = o.run { return runLine(r) }
+    let sets = o.ex.reduce(0) { $0 + $1.s }
+    return (o.ex.count == 1 ? "תרגיל אחד" : "\(o.ex.count) תרגילים") + " · " + (sets == 1 ? "סט אחד" : "\(sets) סטים")
+}
+
 /// One short line under the name of the workout.
 func planLine(_ p: DayPlan) -> String {
     if p.done { return "כבר בוצע היום" }

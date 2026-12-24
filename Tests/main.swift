@@ -187,10 +187,29 @@ check(hr1?.id == "e621e1f8c36c495a93fc0c24" && hr1?.at == "2026-01-01T07:05:05" 
 check(HealthRun(id: runID, start: early, meters: 90, seconds: 600, pulse: nil, top: nil) == nil && HealthRun(id: runID, start: early, meters: 5000, seconds: 20, pulse: nil, top: nil) == nil, "a run started by mistake is left out")
 check(HealthRun.ours("com.teepapp.teep.watchkitapp") && !HealthRun.ours("com.apple.health.1234") && !HealthRun.ours("com.teepapp.teeper"), "TEEP's own runs are known")
 
+// Another workout than the one of the day, in the words of the page
+let morePage = """
+{"v":1,"day":"2026-12-24","title":"עליון","kind":"strength","done":false,"rest":90,"ex":[{"n":"חזה","w":60,"r":10,"s":3}],"own":"A","more":[
+{"id":"E","title":"ריצה קלה","ex":[],"run":[{"n":"ריצה","m":6000,"hr":150}]},{"id":"B","title":"B · רגליים","ex":[{"n":"סקוואט","w":null,"r":8,"s":3}]},
+{"id":"Z","title":"x","ex":[{"n":"a","w":1,"r":1,"s":1}]},{"id":"A","title":"ריק","ex":[]}]}
+"""
+let moreDay = DayPlan.read(Data(morePage.utf8))!
+func ids(_ d: String, _ done: Bool) -> String { moreDay.others(today: d, done: done).map(\.id).joined() }
+check(ids("2026-12-24", false) == "BE", "the workout that waits today is not in the list, and nonsense is left out")
+check(ids("2026-12-24", true) == "ABE" && ids("2026-12-25", false) == "ABE", "it is there once it was done, and on another day")
+check(moreDay.others(today: "", done: true)[0].title == "A · עליון" && otherLine(moreDay.more![1]) == "תרגיל אחד · 3 סטים" && otherLine(moreDay.more![0]) == "6 ק״מ", "names and lines of the list")
+check(day.more == nil && day.others(today: "", done: true).isEmpty, "a page that does not send a list still works")
+var other = Session(moreDay.more![1], day: "2026-12-26", rest: 90, started: t0)
+other.begin(now: t0)
+check(other.choosing && other.exercise?.name == "סקוואט", "a chosen workout starts like any other")
+other.weight = 40; other.choosing = false; other.finishSet(now: at(5))
+check(other.result?.extra == "B" && other.result?.day == "2026-12-26", "the page is told which one it was")
+check(String(data: try JSONEncoder().encode(other.result!), encoding: .utf8)!.contains("\"extra\":\"B\""), "in the word that the page reads")
+
 // The morning
 func night(_ a: Double, _ b: Double) -> DateInterval { DateInterval(start: at(a * 3600), end: at(b * 3600)) }
 check(Morning.union([night(0, 3), night(2, 5), night(6, 7), night(6.2, 6.5)]) == 6 * 3600, "the same minute from two sources counts once")
-check([1.0, 5.9, 6, 6.9, 7, 9].map { Morning.quality($0 * 3600) } == [nil, "bad", "ok", "ok", "good", "good"], "the night by its length")
+check([1.0, 5.4, 5.5, 6.4, 6.5, 6.92, 9].map { Morning.quality($0 * 3600) } == [nil, "bad", "ok", "ok", "good", "good", "good"], "the night by its length")
 check(Morning(day: "d", rhr: nil, asleep: 0) == nil && Morning(day: "d", rhr: 300, asleep: 0) == nil && Morning(day: "d", rhr: 51.6, asleep: 0)?.rhr == 52, "only numbers that make sense")
 print(failed == 0 ? "ALL PASSED" : "\(failed) FAILED")
 exit(failed == 0 ? 0 : 1)

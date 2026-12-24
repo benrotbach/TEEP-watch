@@ -35,6 +35,8 @@ struct DayPlan: Codable, Equatable {
         /// The last time.
         var lw: Double?
         var lr: Int?
+
+        var fine: Bool { !n.isEmpty && n.count <= 80 && (0...500).contains(w ?? 0) && (1...200).contains(r) && (1...20).contains(s) }
     }
     var v: Int
     var day: String
@@ -47,13 +49,42 @@ struct DayPlan: Codable, Equatable {
     /// The steps, when today is a run.
     var run: [RunStep]? = nil
 
+    /// A workout that can be chosen on any day, whatever the plan says.
+    struct Other: Codable, Equatable, Identifiable {
+        /// "A", "B" or "F" for strength, "E" for an easy run.
+        var id: String
+        var title: String
+        var ex: [Item]
+        var run: [RunStep]? = nil
+
+        var fine: Bool {
+            ["A", "B", "F", "E"].contains(id) && !title.isEmpty && title.count <= 80 && ex.count <= 40 && ex.allSatisfy(\.fine)
+                && (id == "E" ? !(run ?? []).isEmpty : !ex.isEmpty && run == nil) && (run ?? []).count <= 80 && (run ?? []).allSatisfy(\.fine)
+        }
+    }
+    /// Which of them the workout of today is, if it is one.
+    var own: String? = nil
+    var more: [Other]? = nil
+
+    /// What can be chosen. The page leaves out the workout that waits today. It comes back once it is done, or when the plan is of an earlier day.
+    func others(today: String, done: Bool) -> [Other] {
+        var l = more ?? []
+        if let own, done || day != today, !l.contains(where: { $0.id == own }) {
+            let o = Other(id: own, title: own == "A" || own == "B" ? "\(own) · \(title)" : title, ex: ex, run: run)
+            if o.fine { l.append(o) }
+        }
+        let order = ["A", "B", "F", "E"]
+        return l.sorted { (order.firstIndex(of: $0.id) ?? 9) < (order.firstIndex(of: $1.id) ?? 9) }
+    }
+
     /// Only a message that makes sense.
     static func read(_ d: Data) -> DayPlan? {
-        guard d.count < 60_000, let p = try? JSONDecoder().decode(DayPlan.self, from: d), p.v == 1, p.day.count == 10,
+        guard d.count < 60_000, var p = try? JSONDecoder().decode(DayPlan.self, from: d), p.v == 1, p.day.count == 10,
               (10...600).contains(p.rest), p.ex.count <= 40,
-              p.ex.allSatisfy({ !$0.n.isEmpty && $0.n.count <= 80 && (0...500).contains($0.w ?? 0) && (1...200).contains($0.r) && (1...20).contains($0.s) }),
+              p.ex.allSatisfy(\.fine),
               (p.run ?? []).count <= 80, (p.run ?? []).allSatisfy(\.fine)
         else { return nil }
+        p.more = p.more?.filter(\.fine)
         return p
     }
 }
@@ -85,6 +116,8 @@ struct WorkoutResult: Codable, Equatable {
     var sets: [Done]
     /// Reps left in the tank for each exercise: 0, 1 (one or two), 3 (three or more).
     var eff: [String: Int]
+    /// "A", "B" or "F" when it was chosen on top of the plan of the day.
+    var extra: String? = nil
     var run: RunResult? = nil
 }
 

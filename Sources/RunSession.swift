@@ -8,6 +8,8 @@ struct RunSession: Codable, Equatable {
 
     var id = UUID().uuidString
     var day = ""
+    /// It was chosen from the list, on top of the plan of the day.
+    var extra: String?
     var sent = false
     var steps: [RunStep]
     var started: Date

@@ -76,7 +76,7 @@ struct StartView: View {
         return store.session.plan.isEmpty ? "עוד אין אימון" : "אימון כוח"
     }
     private var line: String {
-        if store.saved { return "כבר בוצע היום" }
+        if store.saved || store.isDone { return "כבר בוצע היום" }
         if let p = store.plan { return planLine(p) }
         if let r = store.run { return runLine(r.steps) }
         let s = store.session
@@ -90,11 +90,74 @@ struct StartView: View {
             }
             .multilineTextAlignment(.center)
             .frame(maxHeight: .infinity)
+            if !store.others.isEmpty {
+                let shape = store.canBegin ? AnyShape(Rectangle()) : AnyShape(footShape)
+                Button { store.choosing = true } label: {
+                    Text("אימון אחר").font(.system(size: 16, weight: .semibold)).frame(maxWidth: .infinity, minHeight: store.canBegin ? 40 : 46)
+                        .overlay(shape.stroke(Color.dim, lineWidth: 1)).contentShape(shape)
+                }
+                .buttonStyle(.plain).accessibilityIdentifier("other")
+            }
             if store.canBegin {
                 MainButton(title: "מתחילים") { store.begin() }.handGestureShortcut(.primaryAction).accessibilityIdentifier("begin")
             }
         }
         .padding(.horizontal, 6)
+    }
+}
+
+/// Any workout, on any day: the list, then what is in it, then the start.
+struct ChooseView: View {
+    @EnvironmentObject var store: Store
+    @Environment(\.dismiss) private var dismiss
+    @State private var picked: DayPlan.Other?
+
+    var body: some View {
+        VStack(spacing: 6) {
+            if let o = picked {
+                Text(o.title).font(.system(size: 19, weight: .heavy)).lineLimit(1).minimumScaleFactor(0.7)
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 6) {
+                        if let r = o.run { row(runLine(r), r.count == 1 ? r[0].hr.map { "דופק עד \($0)" } ?? "בקצב נוח" : "\(r.count) שלבים") }
+                        ForEach(Array(o.ex.enumerated()), id: \.offset) { _, e in
+                            row(e.n, "\(e.s) סטים · \(e.r) חזרות · " + (e.w.map { $0 == 0 ? "משקל גוף" : weightText($0) + " ק״ג" } ?? "בוחרים משקל"))
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                MainButton(title: "מתחילים") { dismiss(); store.start(o) }.handGestureShortcut(.primaryAction).accessibilityIdentifier("beginOther")
+            } else {
+                Text("איזה אימון?").font(.system(size: 19, weight: .heavy))
+                ScrollView {
+                    VStack(spacing: 6) {
+                        ForEach(store.others) { o in
+                            Button { picked = o } label: {
+                                VStack(alignment: .leading, spacing: 1) {
+                                    Text(o.title).font(.system(size: 17, weight: .heavy)).lineLimit(1).minimumScaleFactor(0.7)
+                                    Text(otherLine(o)).font(.system(size: 13)).foregroundStyle(Color.dim).lineLimit(1).minimumScaleFactor(0.8)
+                                }
+                                .padding(.horizontal, 10).frame(maxWidth: .infinity, minHeight: 50, alignment: .leading)
+                                .overlay(Rectangle().strokeBorder(Color.dim, lineWidth: 1)).contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain).accessibilityIdentifier("pick\(o.id)")
+                        }
+                    }
+                }
+            }
+        }
+        .padding(.horizontal, 6)
+        .foregroundStyle(Color.paper)
+        .environment(\.layoutDirection, .rightToLeft)
+        #if DEBUG
+        .onAppear { if ProcessInfo.processInfo.environment["TEEP_SCREEN"] == "otherplan" { picked = store.others.first } }
+        #endif
+    }
+
+    private func row(_ name: String, _ line: String) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(name).font(.system(size: 15, weight: .semibold)).lineLimit(2)
+            Text(line).font(.system(size: 13)).foregroundStyle(Color.dim).lineLimit(1).minimumScaleFactor(0.8)
+        }
     }
 }
 
@@ -311,7 +374,7 @@ struct DoneView: View {
                 fact(meter.calories, "קלוריות")
             }
             .frame(maxHeight: .infinity)
-            MainButton(title: "סיום") { store.saved = true }.handGestureShortcut(.primaryAction).accessibilityIdentifier("save")
+            MainButton(title: "סיום") { store.close() }.handGestureShortcut(.primaryAction).accessibilityIdentifier("save")
         }
         .padding(.horizontal, 6)
     }

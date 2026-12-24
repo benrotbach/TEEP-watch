@@ -72,7 +72,7 @@ struct RunDoneView: View {
                 Fact(text: meter.calories > 0 ? String(meter.calories) : "—", name: "קלוריות")
             }
             .frame(maxHeight: .infinity)
-            MainButton(title: "סיום") { store.saved = true }.handGestureShortcut(.primaryAction).accessibilityIdentifier("save")
+            MainButton(title: "סיום") { store.close() }.handGestureShortcut(.primaryAction).accessibilityIdentifier("save")
         }
         .padding(.horizontal, 6)
     }
