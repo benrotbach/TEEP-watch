@@ -178,7 +178,7 @@ part() {
       done
     done
     ls -l out/look
-    [ -z "$(find out/look -name '*-10.png' -size -60k)" ]
+    [ -z "$(find out/look -name '*-10.png' -size -90k)" ]
     ;;
   # the whole workout, five times: does it ever stop in the middle?
   again)
