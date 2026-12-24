@@ -14,7 +14,7 @@ final class HealthReader {
     /// Asks once, for everything together; after that the system answers by itself.
     func ask() async -> Bool {
         guard HKHealthStore.isHealthDataAvailable() else { return false }
-        try? await health.requestAuthorization(toShare: [], read: [pulse, nights, beat, way, HKObjectType.workoutType()])
+        try? await HealthAsk.once(health)
         return true
     }
 

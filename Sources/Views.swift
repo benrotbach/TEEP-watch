@@ -171,12 +171,49 @@ struct ChooseView: View {
     }
 }
 
-struct StopView: View {
+/// The whole workout as a list: any exercise that has sets left can be the one now.
+struct PickView: View {
     @EnvironmentObject var store: Store
-    @Environment(\.dismiss) private var dismiss
+    let close: () -> Void
     var body: some View {
         let s = store.session
         VStack(spacing: 6) {
+            Text(s.restUntil == nil ? "מה עכשיו?" : "מה אחרי המנוחה?").font(.system(size: 19, weight: .heavy)).lineLimit(1).minimumScaleFactor(0.7)
+            ScrollView {
+                VStack(spacing: 6) {
+                    ForEach(Array(s.plan.enumerated()), id: \.offset) { i, e in
+                        let here = i == s.index
+                        Button { store.go(i); close() } label: {
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(e.name).font(.system(size: 16, weight: .heavy)).lineLimit(2).minimumScaleFactor(0.75)
+                                Text("\(e.done) מתוך \(e.sets) סטים" + (e.isDone ? " · בוצע ✓" : here ? " · עכשיו" : ""))
+                                    .font(.system(size: 13)).foregroundStyle(Color.dim).lineLimit(1).minimumScaleFactor(0.8)
+                            }
+                            .padding(.horizontal, 10).frame(maxWidth: .infinity, minHeight: 50, alignment: .leading)
+                            .overlay(Rectangle().strokeBorder(here ? Color.lime : e.isDone ? Color.line : Color.dim, lineWidth: here ? 2 : 1))
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain).disabled(!s.canGo(i)).accessibilityIdentifier("go\(i)")
+                    }
+                }
+            }
+        }
+        .padding(.horizontal, 6)
+        .foregroundStyle(Color.paper)
+        .environment(\.layoutDirection, .rightToLeft)
+    }
+}
+
+struct StopView: View {
+    @EnvironmentObject var store: Store
+    @Environment(\.dismiss) private var dismiss
+    @State private var listing = false
+    var body: some View {
+        if listing { PickView { dismiss() } } else { menu }
+    }
+    private var menu: some View {
+        let s = store.session
+        return VStack(spacing: 6) {
             if store.run == nil, let e = s.changing {
                 Text("\(e.name) · \(e.sets) סטים").font(.system(size: 15, weight: .heavy)).lineLimit(1).minimumScaleFactor(0.7)
                     .accessibilityIdentifier("setsNow")
@@ -185,13 +222,13 @@ struct StopView: View {
                     change("סט פחות") { store.dropSet(); if store.session.finished { dismiss() } }
                         .disabled(!s.canDropSet).opacity(s.canDropSet ? 1 : 0.4).accessibilityIdentifier("dropSet")
                 }
-                if let n = s.skippable {
-                    Button { store.skipExercise(); dismiss() } label: {
-                        Text("לדחות לסוף: \(n.name)").font(.system(size: 15, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.6)
+                if s.plan.count > 1 {
+                    Button { listing = true } label: {
+                        Text("לבחור תרגיל אחר").font(.system(size: 15, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.6)
                             .padding(.horizontal, 6).frame(maxWidth: .infinity, minHeight: 40)
                             .overlay(Rectangle().strokeBorder(Color.dim, lineWidth: 1)).contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain).accessibilityIdentifier("skipExercise")
+                    .buttonStyle(.plain).accessibilityIdentifier("pickExercise")
                 }
             } else {
                 Text("לסיים את האימון?").font(.system(size: 19, weight: .heavy))
@@ -231,9 +268,16 @@ struct SetView: View {
     var body: some View {
         let s = store.session
         VStack(spacing: 8) {
-            Text(s.exercise?.name ?? "").font(.system(size: 19, weight: .heavy))
-                .lineLimit(2).minimumScaleFactor(0.75).multilineTextAlignment(.center)
-                .frame(maxHeight: .infinity)
+            Button { store.picking = true } label: {
+                HStack(spacing: 6) {
+                    Text(s.exercise?.name ?? "").font(.system(size: 19, weight: .heavy))
+                        .lineLimit(2).minimumScaleFactor(0.7).multilineTextAlignment(.center)
+                    Image(systemName: "chevron.down").font(.system(size: 12, weight: .heavy)).foregroundStyle(Color.dim)
+                }
+                .padding(.horizontal, 6).frame(maxWidth: .infinity, maxHeight: .infinity)
+                .overlay(Rectangle().strokeBorder(Color.line, lineWidth: 1)).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain).accessibilityIdentifier("exercise")
             if let w = s.exercise?.lastWeight, let r = s.exercise?.lastReps {
                 Text("קודם: \(w == 0 ? "משקל גוף" : weightText(w) + " ק״ג"), \(r) חזרות").font(.system(size: 13)).foregroundStyle(Color.dim)
                     .lineLimit(1).minimumScaleFactor(0.8)
@@ -258,6 +302,10 @@ struct SetView: View {
         .padding(.horizontal, 6)
         .onAppear { pick(.weight) }
         .onChange(of: crown) { _, v in turn(Int(v.rounded())) }
+        // the exercise or the numbers may change from the list or from the iPhone
+        .onChange(of: store.session.index) { pick(.weight) }
+        .onChange(of: store.session.weight) { if field == .weight { crown = Double(Session.rung(store.session.weight)) } }
+        .onChange(of: store.session.reps) { if field == .reps { crown = Double(store.session.reps) } }
     }
 
     private func pick(_ f: Field) {
@@ -268,6 +316,7 @@ struct SetView: View {
 
     private func turn(_ n: Int) {
         if field == .weight {
+            guard n != Session.rung(store.session.weight) else { return }
             let w = Session.ladder[min(max(n, 0), Session.ladder.count - 1)]
             if w != store.session.weight { store.session.weight = w; store.session.choosing = false }
         } else {
@@ -294,12 +343,16 @@ struct RestView: View {
             if s.asking != nil {
                 EffortRow().frame(maxHeight: .infinity)
             } else {
+            Button { store.picking = true } label: {
             VStack(spacing: 0) {
-                Text(s.setsDone == 0 ? "הבא: \(s.exercise?.name ?? "")" : "הבא: סט \(s.setsDone + 1) מתוך \(s.exercise?.sets ?? 0)")
+                Text(s.lastAt != s.index ? "הבא: \(s.exercise?.name ?? "")" : "הבא: סט \(s.setsDone + 1) מתוך \(s.exercise?.sets ?? 0)")
                 Text(s.choosing ? "בוחרים משקל · \(s.reps) חזרות" : s.weight == 0 ? "משקל גוף · \(s.reps) חזרות" : "\(weightText(s.weight)) ק״ג · \(s.reps) חזרות")
             }
             .font(.system(size: 14)).lineLimit(1).minimumScaleFactor(0.75)
-            .frame(maxHeight: .infinity)
+            .padding(.horizontal, 6).frame(maxWidth: .infinity, maxHeight: .infinity)
+            .overlay(Rectangle().strokeBorder(Color.line, lineWidth: 1)).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain).accessibilityIdentifier("exercise")
             }
             HStack(spacing: 8) {
                 small("עוד 30 שנ׳", .leading, UnevenRoundedRectangle(bottomLeadingRadius: 40)) { store.session.addRest(30, now: Date()) }

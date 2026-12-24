@@ -24,6 +24,9 @@ workflows:
       - name: A whole workout by tapping
         ignore_failure: true
         script: bash scripts/mac.sh tapping
+      - name: The same workout on the iPhone
+        ignore_failure: true
+        script: bash scripts/mac.sh live
       - name: Results
         script: bash scripts/mac.sh results
     artifacts:

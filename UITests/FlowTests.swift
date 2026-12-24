@@ -44,8 +44,37 @@ final class FlowTests: XCTestCase {
         app.buttons["dropSet"].tap()
         XCTAssertTrue(sets(app, 3), app.debugDescription)
         XCTAssertTrue(app.buttons["endNow"].isHittable, app.debugDescription)
-        app.buttons["skipExercise"].tap()
-        XCTAssertTrue(app.staticTexts["חתירה בכבל בישיבה"].waitForExistence(timeout: 10), app.debugDescription)
+        app.buttons["pickExercise"].tap()
+        XCTAssertTrue(app.buttons["go1"].waitForExistence(timeout: 10), app.debugDescription)
+        app.buttons["go1"].tap()
+        XCTAssertTrue(shows(app, "חתירה בכבל בישיבה"), app.debugDescription)
+    }
+
+    /// From chest to back and to chest again, on the set and during the rest.
+    func testChooseExercise() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["TEEP_SCREEN"] = "set"
+        app.launch()
+        XCTAssertTrue(app.buttons["exercise"].waitForExistence(timeout: 30), app.debugDescription)
+        app.buttons["exercise"].tap()
+        XCTAssertTrue(app.buttons["go1"].waitForExistence(timeout: 10), app.debugDescription)
+        app.buttons["go1"].tap()
+        XCTAssertTrue(shows(app, "חתירה בכבל בישיבה"), app.debugDescription)
+        app.buttons["finish"].tap()
+        XCTAssertTrue(app.buttons["skip"].waitForExistence(timeout: 10), app.debugDescription)
+        app.buttons["exercise"].tap()
+        XCTAssertTrue(app.buttons["go0"].waitForExistence(timeout: 10), app.debugDescription)
+        app.buttons["go0"].tap()
+        XCTAssertTrue(shows(app, "לחיצת חזה במכונה"), app.debugDescription)
+        app.buttons["skip"].tap()
+        XCTAssertTrue(app.buttons["finish"].waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "סט 2 מתוך 3")).firstMatch.exists || app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "סט 2 מתוך 3")).firstMatch.exists, app.debugDescription)
+        XCTAssertTrue(app.buttons["weight"].label.contains("60"), app.debugDescription)
+    }
+
+    private func shows(_ app: XCUIApplication, _ name: String) -> Bool {
+        app.buttons.matching(NSPredicate(format: "identifier == 'exercise' AND label CONTAINS %@", name)).firstMatch.waitForExistence(timeout: 10)
     }
 
     /// Another workout than the one of today: from the list to the summary, and back to the first screen.

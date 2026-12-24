@@ -1,3 +1,4 @@
+import Combine
 import SwiftUI
 import WatchKit
 import WidgetKit
@@ -6,7 +7,7 @@ import WidgetKit
 final class Store: ObservableObject {
     static let shared = Store()
 
-    @Published var session: Session { didSet { save(); report() } }
+    @Published var session: Session { didSet { save(); report(); tellPhone() } }
     /// The run of today, when today is a run.
     @Published private(set) var run: RunSession?
     private var clock: Task<Void, Never>?
@@ -17,9 +18,14 @@ final class Store: ObservableObject {
     /// The day whose own workout was done on this watch. The phone may hear of it later.
     @Published private var doneDay: String? { didSet { if keep { UserDefaults.standard.set(doneDay, forKey: "doneDay") } } }
     @Published var choosing = false
+    /// The list of the exercises of this workout is open.
+    @Published var picking = false
+    /// The iPhone shows the workout, and said so not long ago.
+    private var watchedUntil = Date.distantPast
+    private var beats: AnyCancellable?
     private let link = PhoneLink()
     /// The summary was closed. Kept, so that it does not come back when the app is opened again the same day.
-    @Published var saved = false { didSet { if keep { UserDefaults.standard.set(saved, forKey: "saved") } } }
+    @Published var saved = false { didSet { if keep { UserDefaults.standard.set(saved, forKey: "saved") }; tellPhone() } }
     private let key = "session"
     private let keep: Bool
     let meter: Meter
@@ -33,6 +39,8 @@ final class Store: ObservableObject {
             session = Store.staged(screen, now: now)
             run = Store.stagedRun(screen, now: now)
             if ["start", "other", "otherplan", "otherflow"].contains(screen) { last = Store.samplePlan(now) }
+            // For the test of the talk with the iPhone: an invented workout, a real link.
+            if env["TEEP_LINK"] != nil { startLink() }
             return
         }
         // For the test of the measuring: the invented workout, but with everything real around it.
@@ -53,9 +61,40 @@ final class Store: ObservableObject {
         doneDay = UserDefaults.standard.string(forKey: "doneDay")
         if let d = UserDefaults.standard.data(forKey: "run") { run = try? JSONDecoder().decode(RunSession.self, from: d) }
         refresh()
-        link.start { [weak self] in self?.receive($0) }
+        startLink()
         if let r = run, r.begun { if !r.finished { measure(); tickOn() } }
         else if session.begun && !session.finished { measure() }
+    }
+
+    private func startLink() {
+        link.start(asked: { [weak self] in self?.obey($0) }) { [weak self] in if self?.keep == true { self?.receive($0) } }
+        beats = meter.$pulse.removeDuplicates().receive(on: DispatchQueue.main).sink { [weak self] _ in self?.tellPhone() }
+    }
+
+    // MARK: the same workout on the iPhone
+
+    private var live: Live? {
+        run == nil && session.begun && !(session.finished && saved) ? session.live(now: Date(), pulse: meter.pulse) : nil
+    }
+
+    private func tellPhone() {
+        guard watchedUntil > Date() else { return }
+        link.show(live)
+    }
+
+    /// A press on the iPhone, or only a look.
+    private func obey(_ c: LiveCommand) -> Live? {
+        if c.act != .look, run == nil {
+            var s = session
+            if s.obey(c, now: Date()) {
+                let ended = s.finished && !session.finished
+                session = s
+                if ended { Task { await meter.stop(keep: true) } }
+                buzz(ended ? .success : .click)
+            }
+        }
+        watchedUntil = Date().addingTimeInterval(25)
+        return live
     }
 
     private func save() {
@@ -290,8 +329,9 @@ final class Store: ObservableObject {
         WKInterfaceDevice.current().play(.click)
     }
 
-    func skipExercise() {
-        session.skipExercise()
+    func go(_ i: Int) {
+        guard session.canGo(i) else { return }
+        session.go(i)
         WKInterfaceDevice.current().play(.click)
     }
 
@@ -354,7 +394,7 @@ final class Store: ObservableObject {
         }
         func sets(_ n: Int) { for _ in 0..<n { s.finishSet(now: now); s.endRest() } }
         switch screen {
-        case "set", "menu": sets(1)
+        case "set", "menu", "pick": sets(1)
         case "rest":
             sets(1)
             s.finishSet(now: now)
@@ -432,9 +472,10 @@ struct MainView: View {
             .frame(width: g.size.width, height: g.size.height + g.safeAreaInsets.bottom - 7)
         }
         .sheet(isPresented: $asking) { StopView() }
+        .sheet(isPresented: $store.picking) { PickView { store.picking = false }.environmentObject(store) }
         .sheet(isPresented: $store.choosing) { ChooseView().environmentObject(store) }
         #if DEBUG
-        .onAppear { if ProcessInfo.processInfo.environment["TEEP_SCREEN"] == "menu" { asking = true }; if ["other", "otherplan"].contains(ProcessInfo.processInfo.environment["TEEP_SCREEN"]) { store.choosing = true } }
+        .onAppear { if ProcessInfo.processInfo.environment["TEEP_SCREEN"] == "menu" { asking = true }; if ProcessInfo.processInfo.environment["TEEP_SCREEN"] == "pick" { store.picking = true }; if ["other", "otherplan"].contains(ProcessInfo.processInfo.environment["TEEP_SCREEN"]) { store.choosing = true } }
         #endif
         .font(.system(size: 15, weight: .semibold))
         .toolbar {

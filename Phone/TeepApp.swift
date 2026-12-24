@@ -5,6 +5,7 @@ import WebKit
 @main
 struct TeepApp: App {
     @StateObject private var page = Page()
+    @ObservedObject private var desk = LiveDesk.shared
     @Environment(\.scenePhase) private var phase
 
     init() { WatchLink.shared.start() }
@@ -13,7 +14,10 @@ struct TeepApp: App {
         WindowGroup {
             ZStack {
                 Color(red: 13 / 255, green: 12 / 255, blue: 10 / 255).ignoresSafeArea()
-                WebPage(view: page.view)
+                VStack(spacing: 0) {
+                    if desk.live != nil, desk.small { LiveBar() }
+                    WebPage(view: page.view)
+                }
                 if page.failed {
                     VStack(spacing: 16) {
                         Text("אין חיבור לרשת").font(.title2.bold())
@@ -25,9 +29,17 @@ struct TeepApp: App {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background(Color(red: 13 / 255, green: 12 / 255, blue: 10 / 255))
                 }
+                if let l = desk.live, !desk.small { LiveView(l: l) }
             }
+            .environmentObject(desk)
             .environment(\.layoutDirection, .rightToLeft)
-            .onChange(of: phase) { _, p in if p == .active { page.refresh() } }
+            .onChange(of: phase) { _, p in
+                if p == .active { page.refresh() }
+                desk.look(p == .active)
+            }
+            #if DEBUG
+            .task { if ProcessInfo.processInfo.environment["TEEP_LIVE"] == "try" { await desk.tryOut() } }
+            #endif
         }
     }
 }

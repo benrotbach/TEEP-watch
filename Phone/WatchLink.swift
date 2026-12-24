@@ -15,6 +15,22 @@ final class WatchLink: NSObject, WCSessionDelegate {
         WCSession.default.activate()
     }
 
+    /// Asks the watch, or tells it what was pressed. True when it answered; no workout = nil.
+    @MainActor func ask(_ c: LiveCommand, _ answer: @escaping @MainActor (Bool, Live?) -> Void) {
+        let s = WCSession.default
+        guard s.activationState == .activated, s.isReachable, let d = try? JSONEncoder().encode(c) else { answer(false, nil); return }
+        s.sendMessage(["do": d], replyHandler: { r in
+            let l = r["live"] as? Data
+            Task { @MainActor in answer(l != nil, l.flatMap(Live.read)) }
+        }, errorHandler: { _ in Task { @MainActor in answer(false, nil) } })
+    }
+
+    func session(_ s: WCSession, didReceiveMessage m: [String: Any]) {
+        guard let d = m["live"] as? Data else { return }
+        Task { @MainActor in LiveDesk.shared.take(Live.read(d)) }
+    }
+    func sessionReachabilityDidChange(_ s: WCSession) { Task { @MainActor in LiveDesk.shared.near() } }
+
     /// Only the newest plan counts, so it goes as the "context": the watch gets it even if it is asleep now.
     @MainActor func send(plan d: Data) {
         plan = d
@@ -28,7 +44,7 @@ final class WatchLink: NSObject, WCSessionDelegate {
     }
 
     func session(_ s: WCSession, activationDidCompleteWith state: WCSessionActivationState, error: Error?) {
-        Task { @MainActor in self.push() }
+        Task { @MainActor in self.push(); LiveDesk.shared.near() }
     }
     func sessionWatchStateDidChange(_ s: WCSession) { Task { @MainActor in self.push() } }
     func sessionDidBecomeInactive(_ s: WCSession) {}

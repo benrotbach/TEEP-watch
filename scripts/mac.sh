@@ -90,7 +90,7 @@ part() {
     boot "$WATCH"
     xcrun simctl install "$WATCH" build/dd/Build/Products/Debug-watchsimulator/TeepWatch.app
     mkdir -p out/shots
-    for s in ${SHOTS:-start other otherplan set menu rest next ask done none choose runstart runwork runfast runrest runeasy rundone face}; do
+    for s in ${SHOTS:-start other otherplan set pick menu rest next ask done none choose runstart runwork runfast runrest runeasy rundone face}; do
       SIMCTL_CHILD_TEEP_SCREEN=$s xcrun simctl launch --terminate-running-process "$WATCH" com.teepapp.teep.watchkitapp
       if [ "$s" = start ]; then sleep 15; else sleep 4; fi
       xcrun simctl io "$WATCH" screenshot "$PWD/out"/shots/$s.png
@@ -118,6 +118,35 @@ part() {
   tapping) run_test tapping FlowTests ;;
   # only the choice of another workout: its pictures and its taps
   other) SHOTS="start other otherplan" part pictures; run_test other FlowTests/testAnotherWorkout ;;
+  # the workout on the iPhone: its screens, and then a real talk between a watch and an iPhone
+  live)
+    xcodebuild build "${P[@]}" -scheme Teep -destination "id=$PHONE"
+    local A=build/dd/Build/Products/Debug-iphonesimulator/Teep.app
+    local W=build/dd/Build/Products/Debug-watchsimulator/TeepWatch.app
+    [ -d $W ] || W=$A/Watch/TeepWatch.app
+    xcrun simctl pair "$WATCH" "$PHONE" || true
+    xcrun simctl list pairs
+    boot "$PHONE"; boot "$WATCH"
+    xcrun simctl install "$PHONE" $A
+    xcrun simctl install "$WATCH" $W
+    mkdir -p out/live
+    for s in set rest list ask over lost small; do
+      SIMCTL_CHILD_TEEP_LIVE=$s xcrun simctl launch --terminate-running-process "$PHONE" com.teepapp.teep
+      if [ $s = set ]; then sleep 15; else sleep 5; fi
+      xcrun simctl io "$PHONE" screenshot "$PWD/out"/live/$s.png
+    done
+    SIMCTL_CHILD_TEEP_LINK=1 SIMCTL_CHILD_TEEP_SCREEN=set xcrun simctl launch --terminate-running-process "$WATCH" com.teepapp.teep.watchkitapp
+    sleep 6
+    SIMCTL_CHILD_TEEP_LIVE=try xcrun simctl launch --terminate-running-process "$PHONE" com.teepapp.teep
+    local said="" f="$(xcrun simctl get_app_container "$PHONE" com.teepapp.teep data)/Documents/live.txt"
+    for i in $(seq 25); do [ -f "$f" ] && break; sleep 3; done
+    said=$(cat "$f" || true)
+    xcrun simctl io "$PHONE" screenshot "$PWD/out"/live/talk-phone.png
+    xcrun simctl io "$WATCH" screenshot "$PWD/out"/live/talk-watch.png
+    echo "THE TALK: $said"
+    # from set 2 of the first exercise: one more set with a heavier weight, then the third exercise
+    [ "$said" = "seen 1.0.0, after a set 2.0.1 weight 62.5, after a choice 2.2.1" ]
+    ;;
   # the whole workout, five times: does it ever stop in the middle?
   again) run_test again FlowTests/testWholeWorkout -test-iterations 5 ;;
   # the package as it goes to Apple, only without a signature
@@ -151,7 +180,7 @@ part() {
     ;;
   results)
     cat out/results.txt
-    for p in prepare phone pictures measuring tapping; do grep -q "^$p passed" out/results.txt || bad=1; done
+    for p in prepare phone pictures measuring tapping live; do grep -q "^$p passed" out/results.txt || bad=1; done
     [ -z "$bad" ]
     ;;
   *) echo "unknown part: $1"; return 2 ;;

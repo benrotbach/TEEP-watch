@@ -5,9 +5,11 @@ import WatchConnectivity
 final class PhoneLink: NSObject, WCSessionDelegate {
     private let out = Outbox(key: "outbox")
     private var got: (@MainActor (DayPlan) -> Void)?
+    private var asked: (@MainActor (LiveCommand) -> Live?)?
 
-    func start(_ got: @escaping @MainActor (DayPlan) -> Void) {
+    func start(asked: @escaping @MainActor (LiveCommand) -> Live?, _ got: @escaping @MainActor (DayPlan) -> Void) {
         self.got = got
+        self.asked = asked
         guard WCSession.isSupported() else { return }
         WCSession.default.delegate = self
         WCSession.default.activate()
@@ -20,6 +22,21 @@ final class PhoneLink: NSObject, WCSessionDelegate {
         guard let d = try? e.encode(r) else { return }
         out.add(d)
         flush()
+    }
+
+    /// The workout as it is now. Only while the iPhone looks at it, and nothing is kept when it cannot be reached.
+    func show(_ l: Live?) {
+        let s = WCSession.default
+        guard s.activationState == .activated, s.isReachable else { return }
+        s.sendMessage(PhoneLink.pack(l), replyHandler: nil, errorHandler: { _ in })
+    }
+
+    /// No data = there is no workout now.
+    private static func pack(_ l: Live?) -> [String: Any] { ["live": l.flatMap { try? JSONEncoder().encode($0) } ?? Data()] }
+
+    func session(_ s: WCSession, didReceiveMessage m: [String: Any], replyHandler: @escaping ([String: Any]) -> Void) {
+        guard let d = m["do"] as? Data, d.count < 2000, let c = try? JSONDecoder().decode(LiveCommand.self, from: d) else { replyHandler([:]); return }
+        Task { @MainActor in replyHandler(PhoneLink.pack(self.asked?(c))) }
     }
 
     private func flush() {
