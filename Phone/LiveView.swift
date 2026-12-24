@@ -116,8 +116,8 @@ final class LiveDesk: ObservableObject {
 
     /// For the check with two simulators: when the watch shows its workout, one set is finished from here.
     func tryOut() async {
-        var said = "no workout"
-        for _ in 0..<40 where live == nil { try? await Task.sleep(for: .seconds(1)) }
+        for _ in 0..<90 where live == nil { try? await Task.sleep(for: .seconds(1)) }
+        var said = "no workout: \(WatchLink.shared.state) front \(front)"
         if let l = live {
             said = "seen \(l.step)"
             turn(weight: 1)

@@ -25,6 +25,14 @@ final class WatchLink: NSObject, WCSessionDelegate {
         }, errorHandler: { _ in Task { @MainActor in answer(false, nil) } })
     }
 
+    #if DEBUG
+    /// For the check with two simulators.
+    var state: String {
+        let s = WCSession.default
+        return "activated \(s.activationState == .activated) paired \(s.isPaired) installed \(s.isWatchAppInstalled) reachable \(s.isReachable)"
+    }
+    #endif
+
     func session(_ s: WCSession, didReceiveMessage m: [String: Any]) {
         guard let d = m["live"] as? Data else { return }
         Task { @MainActor in LiveDesk.shared.take(Live.read(d)) }

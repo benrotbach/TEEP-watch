@@ -31,6 +31,27 @@ workflows:
         script: bash scripts/mac.sh results
     artifacts:
       - out/**
+  live:
+    name: Live on the iPhone, and the whole workout five times
+    instance_type: mac_mini_m2
+    max_build_duration: 25
+    environment:
+      xcode: 26.4
+    scripts:
+      - name: Project and simulators
+        script: bash scripts/mac.sh prepare
+      - name: Does it compile
+        script: bash scripts/mac.sh compile
+      - name: The same workout on the iPhone
+        ignore_failure: true
+        script: bash scripts/mac.sh live
+      - name: The whole workout, five times
+        ignore_failure: true
+        script: bash scripts/mac.sh again
+      - name: Results
+        script: cat out/results.txt; ! grep failed out/results.txt
+    artifacts:
+      - out/**
   pulse:
     name: Only the pulse, four times
     instance_type: mac_mini_m2

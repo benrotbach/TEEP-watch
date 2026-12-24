@@ -19,6 +19,20 @@ print(name, v, file=sys.stderr)
 print(udid)
 PY
 }
+# the iPhone that this watch is paired with. A watch takes its apps away when its iPhone does not have them
+partner() {
+  xcrun simctl list pairs -j | python3 -c 'import json, sys
+for p in json.load(sys.stdin)["pairs"].values():
+    if p["watch"]["udid"] == sys.argv[1]: print(p["phone"]["name"], file=sys.stderr); print(p["phone"]["udid"]); break' "$1"
+}
+# both of them on, with TEEP on the iPhone, as with a person
+together() {
+  xcodebuild build "${P[@]}" -scheme Teep -destination "id=$PHONE"
+  boot "$PHONE"; boot "$WATCH"
+  xcrun simctl install "$PHONE" build/dd/Build/Products/Debug-iphonesimulator/Teep.app
+  sleep 15
+  xcrun simctl list pairs | grep -B2 -A2 "$WATCH"
+}
 boot() { xcrun simctl boot "$1" 2>/dev/null || true; xcrun simctl bootstatus "$1" -b; }
 
 run_test() { # name, test class
@@ -37,7 +51,12 @@ def walk(n):
     for c in n.get("children", []): walk(c)
 for n in json.load(open(sys.argv[1]))["testNodes"]: walk(n)
 PY
-  # did the app fall?
+  # did the app fall, or did the watch take it away? A report may come a little late
+  if [ $code != 0 ]; then
+    sleep 15
+    xcrun simctl get_app_container "$WATCH" com.teepapp.teep.watchkitapp > /dev/null 2>&1 && echo "THE APP IS STILL INSTALLED" || echo "THE WATCH REMOVED THE APP"
+    xcrun simctl spawn "$WATCH" log show --last 6m --style compact --predicate 'eventMessage CONTAINS "com.teepapp.teep" AND (eventMessage CONTAINS[c] "uninstall" OR eventMessage CONTAINS[c] "terminat" OR eventMessage CONTAINS[c] "exited")' 2>/dev/null | cut -c1-330 | tail -25 || true
+  fi
   find "$HOME/Library/Logs/DiagnosticReports" -name "Teep*" -newer build/env -exec cp {} out/seen-$1/ \; 2>/dev/null || true
   find out/seen-$1 -name "Teep*.ips" | while read -r f; do echo "THE APP FELL: $f"; done
   return $code
@@ -55,7 +74,8 @@ part() {
     build/xcodegen/bin/xcodegen generate
     xcrun simctl list devices available -j > build/devices.json
     WATCH=$(pick watchOS Ultra Ultra)
-    PHONE=$(pick iOS iPhone "Pro Max")
+    PHONE=$(partner "$WATCH")
+    if [ -z "$PHONE" ]; then PHONE=$(pick iOS iPhone "Pro Max"); xcrun simctl pair "$WATCH" "$PHONE"; fi
     printf 'WATCH=%s\nPHONE=%s\n' "$WATCH" "$PHONE" > build/env
     G="$HOME/Library/Developer/CoreSimulator/Devices/$WATCH/data/Library/Preferences"
     mkdir -p "$G"
@@ -115,19 +135,15 @@ part() {
     done
     [ $bad = 0 ]
     ;;
-  tapping) run_test tapping FlowTests ;;
+  tapping) together; run_test tapping FlowTests ;;
   # only the choice of another workout: its pictures and its taps
   other) SHOTS="start other otherplan" part pictures; run_test other FlowTests/testAnotherWorkout ;;
   # the workout on the iPhone: its screens, and then a real talk between a watch and an iPhone
   live)
-    xcodebuild build "${P[@]}" -scheme Teep -destination "id=$PHONE"
+    together
     local A=build/dd/Build/Products/Debug-iphonesimulator/Teep.app
     local W=build/dd/Build/Products/Debug-watchsimulator/TeepWatch.app
     [ -d $W ] || W=$A/Watch/TeepWatch.app
-    xcrun simctl pair "$WATCH" "$PHONE" || true
-    xcrun simctl list pairs
-    boot "$PHONE"; boot "$WATCH"
-    xcrun simctl install "$PHONE" $A
     xcrun simctl install "$WATCH" $W
     mkdir -p out/live
     for s in set rest list ask over lost small; do
@@ -139,7 +155,7 @@ part() {
     sleep 6
     SIMCTL_CHILD_TEEP_LIVE=try xcrun simctl launch --terminate-running-process "$PHONE" com.teepapp.teep
     local said="" f="$(xcrun simctl get_app_container "$PHONE" com.teepapp.teep data)/Documents/live.txt"
-    for i in $(seq 25); do [ -f "$f" ] && break; sleep 3; done
+    for i in $(seq 45); do [ -f "$f" ] && break; sleep 3; done
     said=$(cat "$f" || true)
     xcrun simctl io "$PHONE" screenshot "$PWD/out"/live/talk-phone.png
     xcrun simctl io "$WATCH" screenshot "$PWD/out"/live/talk-watch.png
@@ -148,7 +164,7 @@ part() {
     [ "$said" = "seen 1.0.0, after a set 2.0.1 weight 62.5, after a choice 2.2.1" ]
     ;;
   # the whole workout, five times: does it ever stop in the middle?
-  again) run_test again FlowTests/testWholeWorkout -test-iterations 5 ;;
+  again) together; run_test again FlowTests/testWholeWorkout -test-iterations 5 ;;
   # the package as it goes to Apple, only without a signature
   package)
     xcodebuild archive -project TeepWatch.xcodeproj -scheme Teep -destination generic/platform=iOS -archivePath build/plain.xcarchive -derivedDataPath build/ddr CODE_SIGNING_ALLOWED=NO -quiet > build/package.log 2>&1 || {
