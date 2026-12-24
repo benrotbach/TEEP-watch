@@ -40,7 +40,8 @@ struct Live: Codable, Equatable {
     /// What comes after this exercise, the same way the watch goes on.
     var next: Ex? {
         guard !over else { return nil }
-        return (ex.indices.dropFirst(index + 1) + ex.indices.prefix(index)).first { ex[$0].d < ex[$0].s }.map { ex[$0] }
+        let order = Array(ex.dropFirst(index + 1)) + Array(ex.prefix(index))
+        return order.first { $0.d < $0.s }
     }
     func left(_ t: Date) -> Double { max(0, rest?.timeIntervalSince(t) ?? 0) }
 
