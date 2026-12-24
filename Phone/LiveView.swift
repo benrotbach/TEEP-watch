@@ -99,7 +99,7 @@ final class LiveDesk: ObservableObject {
     /// Invented screens, for the pictures.
     private func stage(_ screen: String) {
         let names = [("לחיצת חזה במכונה", 60.0), ("חתירה בכבל בישיבה", 50), ("לחיצת כתפיים במכונה", 30), ("פשיטת מרפקים בכבל", 20)]
-        let over = screen == "over", rest = screen == "rest" || screen == "ask"
+        let over = screen.hasPrefix("over"), rest = screen == "rest" || screen == "ask"
         let n = over ? 3 : rest ? 2 : 1
         var ex: [Live.Ex] = []
         for (i, name) in names.enumerated() {
@@ -110,7 +110,7 @@ final class LiveDesk: ObservableObject {
         heard = screen == "lost" ? Date().addingTimeInterval(-60) : Date.distantFuture
         live = Live(id: "x", at: Date(), step: "", started: Date().addingTimeInterval(-760),
                     ex: ex, index: over ? 4 : 0, weight: 60, reps: 10, choosing: false, rest: rest ? Date().addingTimeInterval(58) : nil, length: 90,
-                    ask: screen == "ask" ? names[0].0 : nil, did: did, fresh: false, sets: over ? 12 : n, pulse: 118)
+                    ask: screen.hasSuffix("ask") ? names[over ? 3 : 0].0 : nil, did: did, fresh: false, sets: over ? 12 : n, pulse: 118)
         small = screen == "small"
     }
 

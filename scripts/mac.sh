@@ -163,6 +163,23 @@ part() {
     # from set 2 of the first exercise: one more set with a heavier weight, then the third exercise
     [ "$said" = "seen 1.0.0, after a set 2.0.1 weight 62.5, after a choice 2.2.1" ]
     ;;
+  # only the question about effort on the iPhone, in the rest and at the end, with time to load. A white picture is a small file
+  look)
+    xcodebuild build "${P[@]}" -scheme Teep -destination "id=$PHONE"
+    boot "$PHONE"
+    xcrun simctl install "$PHONE" build/dd/Build/Products/Debug-iphonesimulator/Teep.app
+    mkdir -p out/look
+    for s in set ask rest ask overask; do
+      n=$((n + 1))
+      SIMCTL_CHILD_TEEP_LIVE=$s xcrun simctl launch --terminate-running-process "$PHONE" com.teepapp.teep
+      for t in 5 10; do
+        sleep $t
+        xcrun simctl io "$PHONE" screenshot "$PWD/out"/look/$n-$s-$t.png 2>/dev/null
+      done
+    done
+    ls -l out/look
+    [ -z "$(find out/look -name '*-10.png' -size -60k)" ]
+    ;;
   # the whole workout, five times: does it ever stop in the middle?
   again)
     local code=0
