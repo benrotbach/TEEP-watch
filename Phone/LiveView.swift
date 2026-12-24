@@ -99,7 +99,7 @@ final class LiveDesk: ObservableObject {
     /// Invented screens, for the pictures.
     private func stage(_ screen: String) {
         let names = [("לחיצת חזה במכונה", 60.0), ("חתירה בכבל בישיבה", 50), ("לחיצת כתפיים במכונה", 30), ("פשיטת מרפקים בכבל", 20)]
-        let over = screen == "over", rest = screen == "rest"
+        let over = screen == "over", rest = screen == "rest" || screen == "ask"
         let n = over ? 3 : rest ? 2 : 1
         var ex: [Live.Ex] = []
         for (i, name) in names.enumerated() {

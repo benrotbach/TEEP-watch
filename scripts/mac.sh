@@ -164,7 +164,13 @@ part() {
     [ "$said" = "seen 1.0.0, after a set 2.0.1 weight 62.5, after a choice 2.2.1" ]
     ;;
   # the whole workout, five times: does it ever stop in the middle?
-  again) together; run_test again FlowTests/testWholeWorkout -test-iterations 5 ;;
+  again)
+    local code=0
+    together
+    run_test again FlowTests/testWholeWorkout -test-iterations 5 || code=$?
+    grep -rh "PRESSES that" out/seen-again || true
+    return $code
+    ;;
   # the package as it goes to Apple, only without a signature
   package)
     xcodebuild archive -project TeepWatch.xcodeproj -scheme Teep -destination generic/platform=iOS -archivePath build/plain.xcarchive -derivedDataPath build/ddr CODE_SIGNING_ALLOWED=NO -quiet > build/package.log 2>&1 || {

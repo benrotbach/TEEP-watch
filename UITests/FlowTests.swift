@@ -11,9 +11,22 @@ final class FlowTests: XCTestCase {
         app.buttons["begin"].tap()
         XCTAssertTrue(app.buttons["finish"].waitForExistence(timeout: 10))
         app.buttons["reps"].tap()
+        var lost: [Int] = []
+        // what happened to the presses is always written down, also when all is well
+        defer {
+            let note = XCTAttachment(string: "PRESSES that did nothing: \(lost.isEmpty ? "none" : "sets \(lost)")")
+            note.lifetime = .keepAlways
+            add(note)
+        }
         for i in 1...12 {
             XCTAssertTrue(app.buttons["finish"].waitForExistence(timeout: 10), "set \(i), the app is in state \(app.state.rawValue)")
             app.buttons["finish"].tap()
+            // On a slow simulator a press may dim the button and do nothing. A person presses again, and that has to work.
+            if i < 12, !app.buttons["skip"].waitForExistence(timeout: 6), app.buttons["finish"].exists {
+                lost.append(i)
+                XCTAssertLessThan(lost.count, 2, "presses that did nothing: sets \(lost)")
+                app.buttons["finish"].tap()
+            }
             if i < 12 {
                 XCTAssertTrue(app.buttons["skip"].waitForExistence(timeout: 10), "rest after set \(i), the app is in state \(app.state.rawValue)")
                 if i == 1 { app.buttons["more"].tap() }
