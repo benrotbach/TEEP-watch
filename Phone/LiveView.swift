@@ -138,32 +138,37 @@ final class LiveDesk: ObservableObject {
     }
 
     /// For the check with two simulators: when the watch shows its workout, one set is finished from here.
+    /// A slow Mac answers late, so the check waits for the answer and not for a fixed time.
+    private func until(_ done: () -> Bool) async {
+        for _ in 0..<60 where !done() { try? await Task.sleep(for: .milliseconds(500)) }
+    }
     func tryOut() async {
         for _ in 0..<200 where live == nil { try? await Task.sleep(for: .seconds(1)) }
         var said = "no workout: \(WatchLink.shared.state) front \(front)"
         if let l = live {
             said = "seen \(l.step)"
             turn(weight: 1)
-            try? await Task.sleep(for: .seconds(3))
+            await until { self.waiting == 0 }
             press(.done)
-            try? await Task.sleep(for: .seconds(4))
+            await until { self.live?.step == "2.0.1" }
             said += ", after a set \(live?.step ?? "none") weight \(live?.did.last?.w ?? 0)"
             press(.pick, 2)
-            try? await Task.sleep(for: .seconds(4))
+            await until { self.live?.index == 2 }
             said += ", after a choice \(live?.step ?? "none")"
             press(.skip)
-            try? await Task.sleep(for: .seconds(3))
+            await until { self.live?.rest == nil }
             add(.init(n: "פלאנק צידי עם משקולות", w: 10, r: 30, s: 2, t: 1))
-            try? await Task.sleep(for: .seconds(4))
+            await until { self.live?.now?.t == 1 }
             press(.plus)
-            try? await Task.sleep(for: .seconds(4))
+            await until { self.live?.now?.s == 3 }
             said += ", added \(live?.now?.t ?? 0) \(live?.now?.s ?? 0) of \(live?.ex.count ?? 0)"
             press(.hold)
-            try? await Task.sleep(for: .seconds(9))
+            await until { self.live?.hold != nil }
             said += ", holding \(live?.hold != nil)"
+            try? await Task.sleep(for: .seconds(8))
             press(.done)
-            try? await Task.sleep(for: .seconds(4))
-            said += ", held \((1...12).contains(live?.did.last?.r ?? 0))"
+            await until { self.live?.did.last?.t == 1 }
+            said += ", held \(live?.did.last?.t == 1 && (1..<30).contains(live?.did.last?.r ?? 0))"
         }
         try? said.write(to: URL.documentsDirectory.appending(path: "live.txt"), atomically: true, encoding: .utf8)
     }
@@ -176,6 +181,24 @@ private extension Color {
     static let lime = Color(red: 215 / 255, green: 1, blue: 46 / 255)
     static let dim = Color(red: 189 / 255, green: 184 / 255, blue: 171 / 255)
     static let line = Color(red: 87 / 255, green: 83 / 255, blue: 74 / 255)
+}
+
+/// A group of exercises that opens. The arrow of the system is almost black here.
+struct Fold: DisclosureGroupStyle {
+    func makeBody(configuration c: Configuration) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Button { withAnimation { c.isExpanded.toggle() } } label: {
+                HStack {
+                    c.label.font(.headline).foregroundStyle(Color.paper)
+                    Spacer()
+                    Image(systemName: c.isExpanded ? "chevron.up" : "chevron.down").font(.subheadline.weight(.semibold)).foregroundStyle(Color.dim)
+                }
+                .frame(minHeight: 44).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            if c.isExpanded { c.content }
+        }
+    }
 }
 
 /// The line over the TEEP page while the live screen is put aside.
@@ -427,9 +450,9 @@ struct LiveView: View {
                     put(x)
                 }
             } else {
-                if !desk.known.isEmpty { DisclosureGroup("תרגילים שכבר עשית") { ForEach(Array(desk.known.enumerated()), id: \.offset) { _, x in item(x) } }.tint(Color.paper).font(.headline) }
+                if !desk.known.isEmpty { DisclosureGroup("תרגילים שכבר עשית") { ForEach(Array(desk.known.enumerated()), id: \.offset) { _, x in item(x) } }.disclosureGroupStyle(Fold()) }
                 ForEach(desk.catalog?.l ?? [], id: \.g) { g in
-                    DisclosureGroup(g.g) { ForEach(Array((desk.catalog?.items(g) ?? []).enumerated()), id: \.offset) { _, x in item(desk.known.first { $0.n == x.n } ?? x) } }.tint(Color.paper).font(.headline)
+                    DisclosureGroup(g.g) { ForEach(Array((desk.catalog?.items(g) ?? []).enumerated()), id: \.offset) { _, x in item(desk.known.first { $0.n == x.n } ?? x) } }.disclosureGroupStyle(Fold())
                 }
             }
         }
