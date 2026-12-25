@@ -100,10 +100,14 @@ part() {
     local said="" f="$(xcrun simctl get_app_container "$PHONE" com.teepapp.teep data)/Documents/probe.txt"
     for i in $(seq 30); do [ -f "$f" ] && break; sleep 3; done
     said=$(cat "$f" || true)
-    xcrun simctl io "$PHONE" screenshot "$PWD/out"/phone-later.png
-    echo "THE PAGE ANSWERS: $said"
+    # the page may answer before it is drawn. An empty picture is a small file
+    for i in $(seq 24); do
+      xcrun simctl io "$PHONE" screenshot "$PWD/out"/phone-later.png 2>/dev/null
+      [ "$(stat -f %z out/phone-later.png)" -gt 120000 ] && break; sleep 10
+    done
+    echo "THE PAGE ANSWERS: $said, the picture $(stat -f %z out/phone-later.png) after $i"
     xcrun simctl shutdown "$PHONE"
-    [ "$said" = bad ]
+    [ "$said" = bad ] && [ "$(stat -f %z out/phone-later.png)" -gt 120000 ]
     ;;
   pictures)
     xcodebuild build "${P[@]}" -scheme TeepWatch -destination "id=$WATCH"
