@@ -140,6 +140,11 @@ part() {
     [ $bad = 0 ]
     ;;
   tapping) together; run_test tapping FlowTests ;;
+  # the same taps in four pieces, for slow Macs side by side
+  tap-a) together; run_test $1 FlowTests/testWholeWorkout ;;
+  tap-b) together; run_test $1 FlowTests/testOneMoreSet -only-testing:TeepWatchUITests/FlowTests/testChooseExercise ;;
+  tap-c) together; run_test $1 FlowTests/testHoldAndAdd -only-testing:TeepWatchUITests/FlowTests/testNewExercise ;;
+  tap-d) together; run_test $1 FlowTests/testAnotherWorkout -only-testing:TeepWatchUITests/FlowTests/testWholeRun -only-testing:TeepWatchUITests/FlowTests/testEndingEarly ;;
   # only the choice of another workout: its pictures and its taps
   other) SHOTS="start other otherplan" part pictures; run_test other FlowTests/testAnotherWorkout ;;
   # the workout on the iPhone: its screens, and then a real talk between a watch and an iPhone

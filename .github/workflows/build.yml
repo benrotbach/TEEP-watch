@@ -31,7 +31,7 @@ jobs:
   mac:
     if: github.event_name == 'workflow_dispatch' # a Mac only by hand
     runs-on: ${{ inputs.mac || 'macos-26' }}
-    timeout-minutes: 60
+    timeout-minutes: 100
     strategy:
       fail-fast: false
       matrix:
