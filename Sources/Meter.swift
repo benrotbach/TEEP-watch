@@ -11,6 +11,10 @@ final class Meter: NSObject, ObservableObject {
     @Published private(set) var calories = 0
     /// Meters since the start of a run.
     @Published private(set) var distance = 0.0
+    /// The pulse over time, for the file that goes to Strava.
+    private var trail: [(at: Date, hr: Int)] = []
+    /// The iPhone is told that a workout began, so that it can show it on its locked screen.
+    private var mirrored = false
     /// What went wrong, in short. The workout itself goes on without the measuring.
     @Published private(set) var problem: String?
     /// What the recording did so far, for the tests.
@@ -45,11 +49,12 @@ final class Meter: NSObject, ObservableObject {
                 b.dataSource = HKLiveWorkoutDataSource(healthStore: health, workoutConfiguration: running.workoutConfiguration)
                 follow(running, b)
                 trace += " recovered:\(running.state.rawValue)"
+                if running.state == .running { mirror(running) }
                 read(b)
                 return
             }
             // a new workout starts from nothing, also after one that was given up
-            pulse = 0; average = 0; highest = 0; calories = 0; distance = 0
+            pulse = 0; average = 0; highest = 0; calories = 0; distance = 0; trail = []
             try await HealthAsk.once(health)
             let kind = HKWorkoutConfiguration()
             kind.activityType = running ? .running : .traditionalStrengthTraining
@@ -71,6 +76,22 @@ final class Meter: NSObject, ObservableObject {
         }
     }
 
+    /// The pulse in whole seconds from `start`.
+    func pulses(from start: Date) -> (at: [Int], hr: [Int])? {
+        let l = trail.filter { $0.at >= start }
+        return l.isEmpty ? nil : (l.map { Int($0.at.timeIntervalSince(start)) }, l.map(\.hr))
+    }
+
+    /// Opens the TEEP app on the iPhone in the background. Runs have no live screen there.
+    private func mirror(_ s: HKWorkoutSession) {
+        guard !mirrored, s.workoutConfiguration.activityType == .traditionalStrengthTraining else { return }
+        mirrored = true
+        Task {
+            do { try await s.startMirroringToCompanionDevice(); trace += " mirrored" }
+            catch { mirrored = false; trace += " no-mirror" }
+        }
+    }
+
     /// Stops, and keeps the workout in Apple Health unless `keep` is false.
     func stop(keep: Bool) async {
         guard let s = session, let b = builder else { return }
@@ -89,6 +110,7 @@ final class Meter: NSObject, ObservableObject {
     private func follow(_ s: HKWorkoutSession, _ b: HKLiveWorkoutBuilder) {
         session = s
         builder = b
+        mirrored = false
         s.delegate = self
         b.delegate = self
     }
@@ -100,6 +122,8 @@ final class Meter: NSObject, ObservableObject {
             pulse = whole(h.mostRecentQuantity(), perMinute)
             average = whole(h.averageQuantity(), perMinute)
             highest = whole(h.maximumQuantity(), perMinute)
+            let at = h.mostRecentQuantityDateInterval()?.end ?? Date()
+            if pulse > 0, trail.count < 4000, trail.last.map({ at.timeIntervalSince($0.at) >= 5 }) ?? true { trail.append((at, pulse)) }
         }
         if let e = b.statistics(for: HKQuantityType(.activeEnergyBurned)) {
             calories = whole(e.sumQuantity(), .kilocalorie())
@@ -112,7 +136,10 @@ final class Meter: NSObject, ObservableObject {
 
 extension Meter: HKWorkoutSessionDelegate, HKLiveWorkoutBuilderDelegate {
     nonisolated func workoutSession(_ s: HKWorkoutSession, didChangeTo to: HKWorkoutSessionState, from: HKWorkoutSessionState, date: Date) {
-        Task { @MainActor in self.trace += " state:\(to.rawValue)" }
+        Task { @MainActor in
+            self.trace += " state:\(to.rawValue)"
+            if to == .running { self.mirror(s) }
+        }
     }
     nonisolated func workoutSession(_ s: HKWorkoutSession, didFailWithError error: Error) {
         let text = error.localizedDescription

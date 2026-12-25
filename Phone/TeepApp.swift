@@ -8,7 +8,13 @@ struct TeepApp: App {
     @ObservedObject private var desk = LiveDesk.shared
     @Environment(\.scenePhase) private var phase
 
-    init() { WatchLink.shared.start() }
+    @ObservedObject private var strava = Strava.shared
+
+    init() {
+        // at every launch, also in the background: this is how the watch says that a workout began
+        LockScreen.shared.listen()
+        WatchLink.shared.start()
+    }
 
     var body: some Scene {
         WindowGroup {
@@ -32,12 +38,15 @@ struct TeepApp: App {
                 if let l = desk.live, !desk.small { LiveView(l: l) }
             }
             .environmentObject(desk)
+            .sheet(isPresented: $strava.open) { StravaView().environmentObject(strava) }
             .environment(\.layoutDirection, .rightToLeft)
             .onChange(of: phase) { _, p in
-                if p == .active { page.refresh() }
+                if p == .active { page.refresh(); strava.flush() }
                 desk.look(p == .active)
             }
             #if DEBUG
+            .overlay { if ProcessInfo.processInfo.environment["TEEP_LIVE"] == "lock" { LockSheet() } }
+            .onAppear { if (ProcessInfo.processInfo.environment["TEEP_LIVE"] ?? "").hasPrefix("strava") { strava.open = true } }
             .task { if ProcessInfo.processInfo.environment["TEEP_LIVE"] == "try" { await desk.tryOut() } }
             #endif
         }
@@ -70,6 +79,7 @@ final class Page: NSObject, ObservableObject {
         view = WKWebView(frame: .zero, configuration: c)
         super.init()
         c.userContentController.add(self, name: "teep")
+        c.userContentController.add(self, name: "teepStrava")
         view.navigationDelegate = self
         view.uiDelegate = self
         view.isOpaque = false
@@ -139,8 +149,10 @@ final class Page: NSObject, ObservableObject {
 extension Page: WKScriptMessageHandler {
     func userContentController(_ c: WKUserContentController, didReceive m: WKScriptMessage) {
         let from = m.frameInfo.securityOrigin
-        guard m.frameInfo.isMainFrame, from.host == Page.host, from.protocol == "https",
-              let d = (m.body as? String)?.data(using: .utf8), DayPlan.read(d) != nil else { return }
+        guard m.frameInfo.isMainFrame, from.host == Page.host, from.protocol == "https" else { return }
+        // the page can only open the screen. It never sees the keys
+        if m.name == "teepStrava" { Strava.shared.open = true; return }
+        guard let d = (m.body as? String)?.data(using: .utf8), DayPlan.read(d) != nil else { return }
         WatchLink.shared.send(plan: d)
         deliver()
         if !hasPlan { hasPlan = true; giveHealth() }

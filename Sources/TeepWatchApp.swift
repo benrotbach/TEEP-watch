@@ -20,9 +20,14 @@ final class Store: ObservableObject {
     @Published var choosing = false
     /// The list of the exercises of this workout is open.
     @Published var picking = false
+    /// The list of exercises that can be added is open.
+    @Published var adding = false
     /// The iPhone shows the workout, and said so not long ago.
     private var watchedUntil = Date.distantPast
     private var beats: AnyCancellable?
+    /// What the iPhone heard last, and when.
+    private var told = ""
+    private var toldAt = Date.distantPast
     private let link = PhoneLink()
     /// The summary was closed. Kept, so that it does not come back when the app is opened again the same day.
     @Published var saved = false { didSet { if keep { UserDefaults.standard.set(saved, forKey: "saved") }; tellPhone() } }
@@ -38,7 +43,7 @@ final class Store: ObservableObject {
             keep = false
             session = Store.staged(screen, now: now)
             run = Store.stagedRun(screen, now: now)
-            if ["start", "other", "otherplan", "otherflow"].contains(screen) { last = Store.samplePlan(now) }
+            if ["start", "other", "otherplan", "otherflow", "add", "addlist", "set", "hold", "rest"].contains(screen) { last = Store.samplePlan(now) }
             // For the test of the talk with the iPhone: an invented workout, a real link.
             if env["TEEP_LINK"] != nil { startLink() }
             return
@@ -74,13 +79,20 @@ final class Store: ObservableObject {
     // MARK: the same workout on the iPhone
 
     private var live: Live? {
-        run == nil && session.begun && !(session.finished && saved) ? session.live(now: Date(), pulse: meter.pulse) : nil
+        run == nil && session.begun && !(session.finished && saved) ? session.live(now: Date(), pulse: meter.pulse, zones: zones) : nil
     }
 
     private func tellPhone() {
-        guard watchedUntil > Date() else { return }
-        link.show(live)
+        let l = live
+        // Every step is told, also when nobody looks at the TEEP app: the locked screen of the iPhone shows it. The pulse in between only twice a minute
+        let word = l.map { "\($0.id) \($0.step) \($0.ex.count) \($0.sets) \($0.rest?.timeIntervalSince1970 ?? 0) \($0.now?.s ?? 0)" } ?? ""
+        guard watchedUntil > Date() || word != told || (l != nil && Date().timeIntervalSince(toldAt) > 30) else { return }
+        if link.show(l) { told = word; toldAt = Date() }
     }
+
+    var zones: [Int]? { last?.zones }
+    /// In which zone the pulse is now.
+    var zoneNow: Int? { zone(meter.pulse, zones) }
 
     /// A press on the iPhone, or only a look.
     private func obey(_ c: LiveCommand) -> Live? {
@@ -110,6 +122,13 @@ final class Store: ObservableObject {
         showOnFace()
     }
 
+    /// What only Strava needs. The iPhone keeps it from the TEEP page.
+    private func detail(from start: Date, to end: Date, _ title: String?) -> WorkoutResult.Detail {
+        let p = meter.pulses(from: start)
+        return .init(start: start.timeIntervalSince1970, secs: max(1, Int(end.timeIntervalSince(start).rounded())), title: title,
+                     cal: meter.calories > 0 ? meter.calories : nil, at: p?.at, hr: p?.hr)
+    }
+
     /// The watch face shows the same plan. After a workout it says done at once, without waiting for the phone.
     private func showOnFace(done: Bool = false) {
         guard keep else { return }
@@ -134,7 +153,7 @@ final class Store: ObservableObject {
             let last = session.logs.last?.at ?? session.started
             let over = session.finished || now.timeIntervalSince(last) > 3 * 3600
             guard over, dayText(session.started) != today else { return }
-            if !session.sent, let r = session.result { link.send(r) }
+            if !session.sent, var r = session.result { r.detail = detail(from: session.started, to: last, session.title); link.send(r) }
             Task { await meter.stop(keep: true) }
             saved = false
         }
@@ -149,7 +168,8 @@ final class Store: ObservableObject {
 
     /// A finished workout goes to TEEP by itself, right after the last question.
     private func report() {
-        guard keep, session.begun, session.finished, session.asking == nil, !session.sent, let r = session.result else { return }
+        guard keep, session.begun, session.finished, session.asking == nil, !session.sent, var r = session.result else { return }
+        r.detail = detail(from: session.started, to: session.logs.last?.at ?? Date(), session.title)
         link.send(r)
         session.sent = true
         if session.extra == nil { ownDone() }
@@ -263,7 +283,7 @@ final class Store: ObservableObject {
         guard var r = run else { return }
         r.end(now: now)
         clock?.cancel()
-        if keep, !r.sent, let w = r.result(pulse: meter.average, highest: meter.highest) { link.send(w); r.sent = true; if r.extra == nil { ownDone() } }
+        if keep, !r.sent, var w = r.result(pulse: meter.average, highest: meter.highest) { w.detail = detail(from: r.started, to: r.ended ?? now, nil); link.send(w); r.sent = true; if r.extra == nil { ownDone() } }
         run = r
         keepRun()
         buzz(.success)
@@ -311,6 +331,7 @@ final class Store: ObservableObject {
             var again = Session(plan: session.plan, started: Date())
             again.day = session.day
             again.rest = session.rest
+            again.title = session.title
             session = again
         }
         WKInterfaceDevice.current().play(.stop)
@@ -322,6 +343,58 @@ final class Store: ObservableObject {
         session.finishSet(now: Date())
         if session.finished { Task { await meter.stop(keep: true) } }
         WKInterfaceDevice.current().play(session.finished ? .success : .click)
+    }
+
+    // MARK: an exercise that is held for time
+
+    func startHold() {
+        guard !session.choosing else { buzz(.failure); return }
+        session.startHold(now: Date())
+        buzz(.click)
+    }
+
+    func stopHold() {
+        session.stopHold(now: Date())
+        afterSet()
+    }
+
+    func cancelHold() {
+        session.cancelHold()
+        buzz(.click)
+    }
+
+    /// The count begins after the seconds to get into place.
+    func holdBegins() { buzz(.start) }
+
+    /// The goal was reached. Told three times, because the eyes are on the floor.
+    func holdOver() {
+        guard session.holdFrom != nil else { return }
+        session.holdOver(now: Date())
+        if session.finished { afterSet() } else { call() }
+    }
+
+    private func afterSet() {
+        if session.finished { Task { await meter.stop(keep: true) } }
+        buzz(session.finished ? .success : .click)
+    }
+
+    // MARK: an exercise that is not in the plan
+
+    /// The person's own exercises, without what is in this workout already.
+    var known: [DayPlan.Item] { (last?.names ?? []).filter { n in !session.plan.contains { $0.name == n.n } } }
+    var catalog: DayPlan.Catalog? { last?.cat }
+
+    func add(_ x: DayPlan.Item) {
+        guard session.canAdd else { return }
+        session.add(x)
+        buzz(.click)
+    }
+
+    /// Any name, typed or spoken on the watch.
+    func add(name: String, timed: Bool) {
+        let n = name.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        guard !n.isEmpty else { return }
+        add(DayPlan.Item(n: String(n.prefix(60)), w: timed ? 0 : nil, r: timed ? 30 : catalog?.r ?? 10, s: catalog?.s ?? 3, t: timed ? 1 : nil))
     }
 
     func addSet() {
@@ -347,6 +420,8 @@ final class Store: ObservableObject {
         if let r = run { if r.begun { nextStep() } else { begin() } }
         else if !session.begun { begin() }
         else if session.restUntil != nil { session.endRest() }
+        else if session.holdFrom != nil { stopHold() }
+        else if session.exercise?.timed == true { startHold() }
         else if !session.finished { finishSet() }
     }
 
@@ -380,7 +455,11 @@ final class Store: ObservableObject {
         let b = [DayPlan.Item(n: "לחיצת רגליים במכונה", w: 80, r: 10, s: 1)]
         return DayPlan(v: 1, day: dayText(now), title: "מנוחה", kind: "rest", done: false, rest: 90, ex: [],
                        more: [.init(id: "A", title: "A · פלג גוף עליון", ex: a), .init(id: "B", title: "B · רגליים", ex: b),
-                              .init(id: "E", title: "ריצה קלה", ex: [], run: [RunStep(n: "ריצה", m: 6000, hr: 150)])])
+                              .init(id: "E", title: "ריצה קלה", ex: [], run: [RunStep(n: "ריצה", m: 6000, hr: 150)])],
+                       names: [.init(n: "פלאנק צידי עם משקולות", w: 10, r: 40, s: 3, t: 1), .init(n: "פטישים", w: 12.5, r: 10, s: 3)],
+                       cat: .init(r: 10, s: 3, l: [.init(g: "חזה", n: ["פרפר במכונה", "שכיבות סמיכה*"]), .init(g: "גב", n: ["מתח*", "פולאובר בכבל בידיים ישרות"]), .init(g: "כתפיים", n: ["לחיצת ארנולד"]),
+                                                       .init(g: "בטן וליבה", n: ["פלאנק~*", "פלאנק צידי עם משקולות~", "כפיפות בטן בכבל"])]),
+                       zones: [100, 120, 140, 160])
     }
 
     /// Puts the app on one screen, for the pictures.
@@ -392,9 +471,15 @@ final class Store: ObservableObject {
             s = Session(plan: [Exercise(name: "סקוואט במכונת סמית", weight: 0, reps: 8, sets: 3, choose: true)], started: s.started)
             s.begun = true
         }
+        if ["hold", "holdset", "holdflow"].contains(screen) {
+            s = Session(plan: [Exercise(name: "פלאנק צידי עם משקולות", weight: 10, reps: screen == "holdflow" ? 5 : 40, sets: 2, lastWeight: 10, lastReps: 35, t: 1)] + Session.sample, started: s.started)
+            s.begun = true
+            if screen == "hold" { s.holdFrom = now.addingTimeInterval(-13) }
+            return s
+        }
         func sets(_ n: Int) { for _ in 0..<n { s.finishSet(now: now); s.endRest() } }
         switch screen {
-        case "set", "menu", "pick": sets(1)
+        case "set", "menu", "pick", "add", "addlist": sets(1)
         case "rest":
             sets(1)
             s.finishSet(now: now)
@@ -444,7 +529,7 @@ struct MainView: View {
         let s = store.session
         if !s.begun { return "היום" }
         if s.finished { return store.saved && s.asking == nil ? "היום" : "סיום" }
-        return s.restUntil != nil ? "מנוחה" : "סט \(s.setsDone + 1) מתוך \(s.exercise?.sets ?? 0)"
+        return s.restUntil != nil ? "מנוחה" : s.holdFrom != nil ? "מחזיקים" : "סט \(s.setsDone + 1) מתוך \(s.exercise?.sets ?? 0)"
     }
 
     @ViewBuilder private var today: some View {
@@ -456,6 +541,7 @@ struct MainView: View {
         else if store.session.finished && store.saved { StartView() }
         else if store.session.finished { DoneView() }
         else if store.session.restUntil != nil { RestView() }
+        else if store.session.holdFrom != nil { HoldView() }
         else { SetView() }
     }
 
@@ -474,8 +560,9 @@ struct MainView: View {
         .sheet(isPresented: $asking) { StopView() }
         .sheet(isPresented: $store.picking) { PickView { store.picking = false }.environmentObject(store) }
         .sheet(isPresented: $store.choosing) { ChooseView().environmentObject(store) }
+        .sheet(isPresented: $store.adding) { AddView().environmentObject(store) }
         #if DEBUG
-        .onAppear { if ProcessInfo.processInfo.environment["TEEP_SCREEN"] == "menu" { asking = true }; if ProcessInfo.processInfo.environment["TEEP_SCREEN"] == "pick" { store.picking = true }; if ["other", "otherplan"].contains(ProcessInfo.processInfo.environment["TEEP_SCREEN"]) { store.choosing = true } }
+        .onAppear { if ["add", "addlist"].contains(ProcessInfo.processInfo.environment["TEEP_SCREEN"]) { store.adding = true }; if ProcessInfo.processInfo.environment["TEEP_SCREEN"] == "menu" { asking = true }; if ProcessInfo.processInfo.environment["TEEP_SCREEN"] == "pick" { store.picking = true }; if ["other", "otherplan"].contains(ProcessInfo.processInfo.environment["TEEP_SCREEN"]) { store.choosing = true } }
         #endif
         .font(.system(size: 15, weight: .semibold))
         .toolbar {

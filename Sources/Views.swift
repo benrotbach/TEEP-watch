@@ -42,6 +42,18 @@ struct NumberBox: View {
     }
 }
 
+/// Blue, green, yellow, orange, red: from easy to all out. Always next to the number of the zone, never the colour alone.
+func zoneColor(_ z: Int?) -> Color {
+    switch z {
+    case 1: return Color(red: 110 / 255, green: 180 / 255, blue: 1)
+    case 2: return Color(red: 95 / 255, green: 215 / 255, blue: 130 / 255)
+    case 3: return Color(red: 1, green: 214 / 255, blue: 70 / 255)
+    case 4: return Color(red: 1, green: 150 / 255, blue: 60 / 255)
+    case 5: return Color(red: 1, green: 105 / 255, blue: 97 / 255)
+    default: return Color.lime
+    }
+}
+
 /// The pulse and the time since the start, in one small line.
 struct PulseLine: View {
     @EnvironmentObject var store: Store
@@ -49,13 +61,15 @@ struct PulseLine: View {
     var since: Date?
     var body: some View {
         let from = since ?? store.session.started
+        let z = store.zoneNow
         HStack(spacing: 14) {
             HStack(spacing: 4) {
-                Image(systemName: "heart.fill").font(.system(size: 12)).foregroundStyle(Color.lime)
+                Image(systemName: "heart.fill").font(.system(size: 12)).foregroundStyle(zoneColor(z))
                 Text(meter.pulse > 0 ? String(meter.pulse) : "—").accessibilityIdentifier("pulse")
+                if let z { Text("אזור \(z)").font(.system(size: 13, weight: .heavy)).foregroundStyle(zoneColor(z)) }
             }
             .accessibilityElement(children: .combine)
-            .accessibilityLabel(meter.pulse > 0 ? "דופק \(meter.pulse)" : "אין עדיין דופק")
+            .accessibilityLabel(meter.pulse > 0 ? "דופק \(meter.pulse)" + (z.map { ", אזור \($0)" } ?? "") : "אין עדיין דופק")
             .accessibilityIdentifier("pulse")
             #if DEBUG
             .accessibilityValue(meter.trace + (meter.problem.map { " problem: " + $0 } ?? ""))
@@ -133,7 +147,7 @@ struct ChooseView: View {
                     VStack(alignment: .leading, spacing: 6) {
                         if let r = o.run { row(runLine(r), r.count == 1 ? r[0].hr.map { "דופק עד \($0)" } ?? "בקצב נוח" : "\(r.count) שלבים") }
                         ForEach(Array(o.ex.enumerated()), id: \.offset) { _, e in
-                            row(e.n, "\(e.s) סטים · \(e.r) חזרות · " + (e.w.map { $0 == 0 ? "משקל גוף" : weightText($0) + " ק״ג" } ?? "בוחרים משקל"))
+                            row(e.n, "\(e.s) סטים · \(amountText(e.r, e.t == 1)) · " + (e.w.map { $0 == 0 ? "משקל גוף" : weightText($0) + " ק״ג" } ?? "בוחרים משקל"))
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -195,12 +209,131 @@ struct PickView: View {
                         }
                         .buttonStyle(.plain).disabled(!s.canGo(i)).accessibilityIdentifier("go\(i)")
                     }
+                    if s.canAdd {
+                        Button { close(); Task { try? await Task.sleep(for: .milliseconds(600)); store.adding = true } } label: { AddLabel() }
+                            .buttonStyle(.plain).accessibilityIdentifier("newExercise")
+                    }
                 }
             }
         }
         .padding(.horizontal, 6)
         .foregroundStyle(Color.paper)
         .environment(\.layoutDirection, .rightToLeft)
+    }
+}
+
+struct AddLabel: View {
+    var body: some View {
+        Label("תרגיל שלא ברשימה", systemImage: "plus").font(.system(size: 15, weight: .heavy)).foregroundStyle(Color.ink).lineLimit(1).minimumScaleFactor(0.7)
+            .padding(.horizontal, 6).frame(maxWidth: .infinity, minHeight: 46).background(Color.lime).contentShape(Rectangle())
+    }
+}
+
+/// An exercise that is not in this workout: the person's own ones, the whole list by muscle, or any name.
+struct AddView: View {
+    @EnvironmentObject var store: Store
+    @Environment(\.dismiss) private var dismiss
+    @State private var group: DayPlan.Catalog.Group?
+    @State private var name = ""
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 6) {
+                if !name.isEmpty { measure } else if let g = group { exercises(g) } else { first }
+            }
+            .padding(.horizontal, 6)
+        }
+        .foregroundStyle(Color.paper)
+        .environment(\.layoutDirection, .rightToLeft)
+        #if DEBUG
+        .onAppear { if ProcessInfo.processInfo.environment["TEEP_SCREEN"] == "addlist" { group = store.catalog?.l.last } }
+        #endif
+    }
+
+    private func head(_ t: String) -> some View { Text(t).font(.system(size: 19, weight: .heavy)).lineLimit(2).minimumScaleFactor(0.7).multilineTextAlignment(.center) }
+
+    @ViewBuilder private var first: some View {
+        head("איזה תרגיל?")
+        TextFieldLink(prompt: Text("שם התרגיל")) {
+            box("שם אחר: להקליד או להגיד", nil)
+        } onSubmit: { t in name = String(t.trimmingCharacters(in: .whitespacesAndNewlines).prefix(60)) }
+        .buttonStyle(.plain).accessibilityIdentifier("otherName")
+        if let c = store.catalog {
+            ForEach(Array(c.l.enumerated()), id: \.offset) { i, g in
+                Button { group = g } label: { box(g.g, "\(g.n.count) תרגילים") }.buttonStyle(.plain).accessibilityIdentifier("group\(i)")
+            }
+        }
+        if !store.known.isEmpty { Text("תרגילים שכבר עשית").font(.system(size: 14)).foregroundStyle(Color.dim).padding(.top, 6) }
+        ForEach(Array(store.known.enumerated()), id: \.offset) { i, x in
+            Button { add(x) } label: { box(x.n, line(x)) }.buttonStyle(.plain).accessibilityIdentifier("known\(i)")
+        }
+    }
+
+    @ViewBuilder private func exercises(_ g: DayPlan.Catalog.Group) -> some View {
+        head(g.g)
+        ForEach(Array((store.catalog?.items(g) ?? []).enumerated()), id: \.offset) { i, x in
+            Button { add(store.known.first { $0.n == x.n } ?? x) } label: { box(x.n, line(x)) }.buttonStyle(.plain).accessibilityIdentifier("item\(i)")
+        }
+        Button { group = nil } label: { box("חזרה לשרירים", nil) }.buttonStyle(.plain)
+    }
+
+    @ViewBuilder private var measure: some View {
+        head(name)
+        Text("במה מודדים אותו?").font(.system(size: 15)).foregroundStyle(Color.dim)
+        Button { store.add(name: name, timed: false); dismiss() } label: { box("חזרות", nil) }.buttonStyle(.plain).accessibilityIdentifier("byReps")
+        Button { store.add(name: name, timed: true); dismiss() } label: { box("זמן", nil) }.buttonStyle(.plain).accessibilityIdentifier("byTime")
+        Button { name = "" } label: { box("חזרה", nil) }.buttonStyle(.plain)
+    }
+
+    private func add(_ x: DayPlan.Item) { store.add(x); dismiss() }
+    private func line(_ x: DayPlan.Item) -> String { amountText(x.r, x.t == 1) + " · " + (x.w.map { $0 == 0 ? "משקל גוף" : weightText($0) + " ק״ג" } ?? "בוחרים משקל") }
+
+    private func box(_ title: String, _ line: String?) -> some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text(title).font(.system(size: 16, weight: .heavy)).lineLimit(2).minimumScaleFactor(0.75)
+            if let line { Text(line).font(.system(size: 13)).foregroundStyle(Color.dim).lineLimit(1).minimumScaleFactor(0.8) }
+        }
+        .padding(.horizontal, 10).frame(maxWidth: .infinity, minHeight: 46, alignment: .leading)
+        .overlay(Rectangle().strokeBorder(Color.dim, lineWidth: 1)).contentShape(Rectangle())
+    }
+}
+
+/// The clock of an exercise that is held: a few seconds to get into place, then the time that is left.
+struct HoldView: View {
+    @EnvironmentObject var store: Store
+    var body: some View {
+        let s = store.session, from = s.holdFrom ?? Date(), goal = Double(s.reps)
+        VStack(spacing: 6) {
+            TimelineView(.periodic(from: from, by: 0.5)) { t in
+                let past = t.date.timeIntervalSince(from)
+                VStack(spacing: 4) {
+                    Text(past < 0 ? "מתכוננים" : "מחזיקים").font(.system(size: 16, weight: .heavy)).foregroundStyle(past < 0 ? Color.dim : Color.lime)
+                    Text(clockText(past < 0 ? -past : max(0, goal - past))).font(.system(size: 60, weight: .heavy)).monospacedDigit()
+                        .foregroundStyle(past < 0 ? Color.dim : Color.paper).minimumScaleFactor(0.6).lineLimit(1).accessibilityIdentifier("holdClock")
+                    Bar(share: past < 0 ? 1 : max(0, 1 - past / goal))
+                }
+            }
+            PulseLine()
+            Text(s.exercise?.name ?? "").font(.system(size: 14)).foregroundStyle(Color.dim).lineLimit(1).minimumScaleFactor(0.7).frame(maxHeight: .infinity)
+            Button { store.cancelHold() } label: {
+                Text("ביטול").font(.system(size: 15, weight: .semibold)).frame(maxWidth: .infinity, minHeight: 36)
+                    .overlay(Rectangle().strokeBorder(Color.dim, lineWidth: 1)).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain).accessibilityIdentifier("cancelHold")
+            MainButton(title: "עצרתי, לרשום") { store.stopHold() }.handGestureShortcut(.primaryAction).accessibilityIdentifier("stopHold")
+        }
+        .padding(.horizontal, 6)
+        .task(id: s.holdFrom) {
+            guard let from = s.holdFrom else { return }
+            let wait = from.timeIntervalSinceNow
+            if wait > 0 {
+                try? await Task.sleep(for: .seconds(wait))
+                if Task.isCancelled { return }
+                store.holdBegins()
+            }
+            try? await Task.sleep(for: .seconds(max(0, from.addingTimeInterval(goal).timeIntervalSinceNow)))
+            if !Task.isCancelled { store.holdOver() }
+        }
     }
 }
 
@@ -222,9 +355,9 @@ struct StopView: View {
                     change("סט פחות") { store.dropSet(); if store.session.finished { dismiss() } }
                         .disabled(!s.canDropSet).opacity(s.canDropSet ? 1 : 0.4).accessibilityIdentifier("dropSet")
                 }
-                if s.plan.count > 1 {
+                if s.plan.count > 1 || s.canAdd {
                     Button { listing = true } label: {
-                        Text("לבחור תרגיל אחר").font(.system(size: 15, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.6)
+                        Text("לבחור או להוסיף תרגיל").font(.system(size: 15, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.6)
                             .padding(.horizontal, 6).frame(maxWidth: .infinity, minHeight: 40)
                             .overlay(Rectangle().strokeBorder(Color.dim, lineWidth: 1)).contentShape(Rectangle())
                     }
@@ -262,11 +395,13 @@ struct SetView: View {
     @State private var crown = 0.0
     @FocusState private var focused: Bool
 
-    private var top: Double { field == .weight ? Double(Session.ladder.count - 1) : 100 }
+    /// One turn of the crown is one rep, or five seconds.
+    private var unit: Int { store.session.exercise?.timed == true ? 5 : 1 }
+    private var top: Double { field == .weight ? Double(Session.ladder.count - 1) : unit == 5 ? 180 : 100 }
     private var bottom: Double { field == .weight ? 0 : 1 }
 
     var body: some View {
-        let s = store.session
+        let s = store.session, timed = s.exercise?.timed == true
         VStack(spacing: 8) {
             Button { store.picking = true } label: {
                 HStack(spacing: 6) {
@@ -279,7 +414,7 @@ struct SetView: View {
             }
             .buttonStyle(.plain).accessibilityIdentifier("exercise")
             if let w = s.exercise?.lastWeight, let r = s.exercise?.lastReps {
-                Text("קודם: \(w == 0 ? "משקל גוף" : weightText(w) + " ק״ג"), \(r) חזרות").font(.system(size: 13)).foregroundStyle(Color.dim)
+                Text("קודם: \(w == 0 ? "משקל גוף" : weightText(w) + " ק״ג"), \(amountText(r, timed))").font(.system(size: 13)).foregroundStyle(Color.dim)
                     .lineLimit(1).minimumScaleFactor(0.8)
             }
             PulseLine()
@@ -289,7 +424,7 @@ struct SetView: View {
                 }
                 .accessibilityIdentifier("weight")
                 Button { pick(.reps) } label: {
-                    NumberBox(value: String(s.reps), unit: "חזרות", on: field == .reps)
+                    NumberBox(value: String(s.reps), unit: timed ? "שניות" : "חזרות", on: field == .reps)
                 }
                 .accessibilityIdentifier("reps")
             }
@@ -297,7 +432,7 @@ struct SetView: View {
             .focusable()
             .focused($focused)
             .digitalCrownRotation($crown, from: bottom, through: top, by: 1, sensitivity: .low, isContinuous: false, isHapticFeedbackEnabled: true)
-            MainButton(title: s.choosing ? "מסובבים למשקל" : "סיימתי סט") { store.finishSet() }.opacity(s.choosing ? 0.55 : 1).handGestureShortcut(.primaryAction).accessibilityIdentifier("finish")
+            MainButton(title: s.choosing ? "מסובבים למשקל" : timed ? "להתחיל לספור" : "סיימתי סט") { if timed { store.startHold() } else { store.finishSet() } }.opacity(s.choosing ? 0.55 : 1).handGestureShortcut(.primaryAction).accessibilityIdentifier("finish")
         }
         .padding(.horizontal, 6)
         .onAppear { pick(.weight) }
@@ -305,12 +440,12 @@ struct SetView: View {
         // the exercise or the numbers may change from the list or from the iPhone
         .onChange(of: store.session.index) { pick(.weight) }
         .onChange(of: store.session.weight) { if field == .weight { crown = Double(Session.rung(store.session.weight)) } }
-        .onChange(of: store.session.reps) { if field == .reps { crown = Double(store.session.reps) } }
+        .onChange(of: store.session.reps) { if field == .reps { crown = Double(store.session.reps / unit) } }
     }
 
     private func pick(_ f: Field) {
         field = f
-        crown = f == .weight ? Double(Session.rung(store.session.weight)) : Double(store.session.reps)
+        crown = f == .weight ? Double(Session.rung(store.session.weight)) : Double(store.session.reps / unit)
         focused = true
     }
 
@@ -320,8 +455,8 @@ struct SetView: View {
             let w = Session.ladder[min(max(n, 0), Session.ladder.count - 1)]
             if w != store.session.weight { store.session.weight = w; store.session.choosing = false }
         } else {
-            let r = min(max(n, 1), 100)
-            if r != store.session.reps { store.session.reps = r }
+            let r = min(max(n, 1), Int(top)) * unit
+            if n != store.session.reps / unit { store.session.reps = r }
         }
     }
 }
@@ -346,7 +481,7 @@ struct RestView: View {
             Button { store.picking = true } label: {
             VStack(spacing: 0) {
                 Text(s.lastAt != s.index ? "הבא: \(s.exercise?.name ?? "")" : "הבא: סט \(s.setsDone + 1) מתוך \(s.exercise?.sets ?? 0)")
-                Text(s.choosing ? "בוחרים משקל · \(s.reps) חזרות" : s.weight == 0 ? "משקל גוף · \(s.reps) חזרות" : "\(weightText(s.weight)) ק״ג · \(s.reps) חזרות")
+                Text((s.choosing ? "בוחרים משקל" : s.weight == 0 ? "משקל גוף" : weightText(s.weight) + " ק״ג") + " · " + amountText(s.reps, s.exercise?.timed == true))
             }
             .font(.system(size: 14)).lineLimit(1).minimumScaleFactor(0.75)
             .padding(.horizontal, 6).frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -387,10 +522,11 @@ struct EffortRow: View {
     @EnvironmentObject var store: Store
     var height: CGFloat = 32
     var body: some View {
+        let timed = store.session.askingTimed
         VStack(spacing: 5) {
-            Text("כמה חזרות עוד יכולת?").font(.system(size: 14, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.8)
+            Text(timed ? "כמה שניות עוד יכולת?" : "כמה חזרות עוד יכולת?").font(.system(size: 14, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.8)
             HStack(spacing: 6) {
-                ForEach([(Effort.none, "0"), (.few, "\u{2066}1–2\u{2069}"), (.many, "\u{2066}3+\u{2069}")], id: \.0) { e, name in
+                ForEach([(Effort.none, "0"), (.few, timed ? "\u{2066}5–10\u{2069}" : "\u{2066}1–2\u{2069}"), (.many, timed ? "\u{2066}15+\u{2069}" : "\u{2066}3+\u{2069}")], id: \.0) { e, name in
                     Button { store.session.answer(e) } label: {
                         Text(name).font(.system(size: 18, weight: .heavy)).frame(maxWidth: .infinity, minHeight: height)
                             .overlay(Rectangle().strokeBorder(Color.dim, lineWidth: 1)).contentShape(Rectangle())

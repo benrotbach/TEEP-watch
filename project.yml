@@ -13,9 +13,10 @@ targets:
   Teep:
     type: application
     platform: iOS
-    sources: [Phone, Shared, Health]
+    sources: [Phone, Shared, Health, Lock/LockCard.swift]
     dependencies:
       - target: TeepWatch
+      - target: TeepLock
     info:
       path: build/Phone-Info.plist
       properties:
@@ -26,6 +27,7 @@ targets:
         CFBundleLocalizations: [he]
         ITSAppUsesNonExemptEncryption: false # only the usual https of the system
         UILaunchScreen: {}
+        NSSupportsLiveActivities: true
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         WKAppBoundDomains: [teepapp.com]
         NSHealthShareUsageDescription: "כדי למלא לבד את בדיקת הבוקר (דופק במנוחה ושינה) ואת הריצות שלך (מרחק, זמן ודופק). הנתונים נשארים במכשיר שלך."
@@ -80,6 +82,24 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.teepapp.teep.watchkitapp.face
         TARGETED_DEVICE_FAMILY: "4"
         CODE_SIGN_ENTITLEMENTS: Face/TeepFace.entitlements
+  TeepLock:
+    type: app-extension
+    platform: iOS
+    sources: [Lock]
+    info:
+      path: build/Lock-Info.plist
+      properties:
+        CFBundleDisplayName: TEEP
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundleDevelopmentRegion: he
+        CFBundleLocalizations: [he]
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.teepapp.teep.lock
+        TARGETED_DEVICE_FAMILY: "1"
   TeepWatchUITests:
     type: bundle.ui-testing
     platform: watchOS

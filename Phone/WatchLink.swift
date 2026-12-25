@@ -8,6 +8,8 @@ final class WatchLink: NSObject, WCSessionDelegate {
     let inbox = Outbox(key: "inbox")
     var arrived: (@MainActor () -> Void)?
     private var plan: Data?
+    /// The same plan, read. It is kept for the next opening, because the lists are needed before the page has loaded.
+    @MainActor private(set) lazy var day: DayPlan? = UserDefaults.standard.data(forKey: "lastPlan").flatMap(DayPlan.read)
 
     func start() {
         guard WCSession.isSupported() else { return }
@@ -42,6 +44,8 @@ final class WatchLink: NSObject, WCSessionDelegate {
     /// Only the newest plan counts, so it goes as the "context": the watch gets it even if it is asleep now.
     @MainActor func send(plan d: Data) {
         plan = d
+        day = DayPlan.read(d)
+        UserDefaults.standard.set(d, forKey: "lastPlan")
         push()
     }
 
@@ -58,8 +62,17 @@ final class WatchLink: NSObject, WCSessionDelegate {
     func sessionDidBecomeInactive(_ s: WCSession) {}
     func sessionDidDeactivate(_ s: WCSession) { s.activate() }
     func session(_ s: WCSession, didReceiveUserInfo info: [String: Any]) {
-        guard let d = info["workout"] as? Data, d.count < 100_000, (try? JSONDecoder().decode(WorkoutResult.self, from: d)) != nil else { return }
-        inbox.add(d)
-        Task { @MainActor in self.arrived?() }
+        guard let d = info["workout"] as? Data, d.count < 100_000, var r = try? JSONDecoder().decode(WorkoutResult.self, from: d) else { return }
+        let whole = r
+        // the pulse of the workout is only for Strava, and the page does not need it
+        r.detail = nil
+        let e = JSONEncoder()
+        e.outputFormatting = .sortedKeys
+        guard let short = try? e.encode(r) else { return }
+        inbox.add(short)
+        Task { @MainActor in
+            self.arrived?()
+            Strava.shared.take(whole)
+        }
     }
 }

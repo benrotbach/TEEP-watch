@@ -24,18 +24,20 @@ final class PhoneLink: NSObject, WCSessionDelegate {
         flush()
     }
 
-    /// The workout as it is now. Only while the iPhone looks at it, and nothing is kept when it cannot be reached.
-    func show(_ l: Live?) {
+    /// The workout as it is now. Nothing is kept when the iPhone cannot be reached.
+    /// A message also wakes TEEP on the iPhone when it is in the background.
+    @discardableResult func show(_ l: Live?) -> Bool {
         let s = WCSession.default
-        guard s.activationState == .activated, s.isReachable else { return }
+        guard s.activationState == .activated, s.isReachable else { return false }
         s.sendMessage(PhoneLink.pack(l), replyHandler: nil, errorHandler: { _ in })
+        return true
     }
 
     /// No data = there is no workout now.
     private static func pack(_ l: Live?) -> [String: Any] { ["live": l.flatMap { try? JSONEncoder().encode($0) } ?? Data()] }
 
     func session(_ s: WCSession, didReceiveMessage m: [String: Any], replyHandler: @escaping ([String: Any]) -> Void) {
-        guard let d = m["do"] as? Data, d.count < 2000, let c = try? JSONDecoder().decode(LiveCommand.self, from: d) else { replyHandler([:]); return }
+        guard let d = m["do"] as? Data, d.count < 4000, let c = try? JSONDecoder().decode(LiveCommand.self, from: d) else { replyHandler([:]); return }
         Task { @MainActor in replyHandler(PhoneLink.pack(self.asked?(c))) }
     }
 

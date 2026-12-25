@@ -131,7 +131,7 @@ d.endRest(); d.finishSet(now: t0); d.answer(.many); d.endRest()
 check(!d.choosing && d.weight == 60 && d.exercise?.lastWeight == 57.5, "the next exercise has its weight and its last time")
 d.finishSet(now: t0); d.endRest(); d.endNow()
 let back = d.result!
-check(back.day == "2026-12-20" && back.sets.count == 3 && back.sets[0] == .init(n: "סקוואט במכונת סמית", w: 40, r: 8) && back.eff == ["סקוואט במכונת סמית": 3], "the result carries day, sets and answers")
+check(back.day == "2026-12-20" && back.sets.count == 3 && back.sets[0] == .init(n: "סקוואט במכונת סמית", w: 40, r: 8, t: 0) && back.eff == ["סקוואט במכונת סמית": 3], "the result carries day, sets and answers")
 check(Session(day, started: t0).result == nil, "nothing to send when no set was done")
 check(Session(plan: Session.sample, started: t0).day.isEmpty, "the invented workout is never sent")
 for (what, bad) in [("another version", fromPage.replacingOccurrences(of: "\"v\":1", with: "\"v\":2")), ("negative weight", fromPage.replacingOccurrences(of: "\"w\":60", with: "\"w\":-60")), ("not JSON", "hello")] {
@@ -241,6 +241,77 @@ check(other.choosing && other.exercise?.name == "סקוואט", "a chosen workou
 other.weight = 40; other.choosing = false; other.finishSet(now: at(5))
 check(other.result?.extra == "B" && other.result?.day == "2026-12-26", "the page is told which one it was")
 check(String(data: try JSONEncoder().encode(other.result!), encoding: .utf8)!.contains("\"extra\":\"B\""), "in the word that the page reads")
+
+// Held for time, exercises that are added, and the list of the page
+let timedPage = """
+{"v":1,"day":"2026-12-25","title":"ליבה","kind":"strength","done":false,"rest":60,"ex":[{"n":"פלאנק צידי עם משקולות","w":10,"r":40,"s":2,"t":1,"lw":10,"lr":35},{"n":"פטישים","w":12.5,"r":10,"s":2}],
+"names":[{"n":"מתח","w":0,"r":8,"s":3},{"n":"","w":0,"r":8,"s":3}],"cat":{"r":8,"s":3,"l":[{"g":"בטן","n":["פלאנק~*","פלאנק עם משקל~","כפיפות בטן*","כפיפות בטן בכבל"]}]},"zones":[100,120,140,160]}
+"""
+let timedDay = DayPlan.read(Data(timedPage.utf8))!
+check(timedDay.names?.map(\.n) == ["מתח"] && timedDay.zones == [100, 120, 140, 160], "the names and the zones are read, and nonsense is left out")
+let core = timedDay.cat!.items(timedDay.cat!.l[0])
+check(core.map(\.n) == ["פלאנק", "פלאנק עם משקל", "כפיפות בטן", "כפיפות בטן בכבל"] && core.map(\.w) == [0, nil, 0, nil] && core.map(\.r) == [30, 30, 8, 8] && core.map(\.t) == [1, 1, nil, nil], "the marks of the list say body weight and time")
+check(DayPlan.read(Data(timedPage.replacingOccurrences(of: "[100,120", with: "[130,120").utf8))?.zones == nil && DayPlan.read(Data(timedPage.replacingOccurrences(of: "\"r\":40", with: "\"r\":901").utf8)) == nil, "zones out of order are dropped, and 901 seconds are refused")
+check([0, 90, 100, 101, 130, 161].map { zone($0, timedDay.zones) } == [nil, 1, 1, 2, 3, 5] && zone(120, nil) == nil, "the zone of a pulse")
+var h = Session(timedDay, started: t0)
+h.begin(now: t0)
+h.startHold(now: t0)
+check(h.holdFrom == at(5) && h.step == "0.0.2", "five seconds to get into place")
+var early = h
+early.stopHold(now: at(3))
+check(early.holdFrom == nil && early.logs.isEmpty, "stopped before the count: nothing is logged")
+h.holdOver(now: at(45))
+check(h.logs == [SetLog(name: "פלאנק צידי עם משקולות", weight: 10, reps: 40, at: at(45), t: 1)] && h.restLeft(now: at(45)) == 60 && h.holdFrom == nil, "the goal was reached: it is logged, and the rest starts")
+h.startHold(now: at(50))
+check(h.holdFrom == nil, "no hold during the rest")
+h.endRest(); h.startHold(now: at(110)); h.stopHold(now: at(110 + 5 + 22))
+check(h.logs.last?.reps == 22 && h.index == 1 && h.asking == "פלאנק צידי עם משקולות" && h.askingTimed, "stopped early: what was held")
+h.addSet()
+check(h.index == 0 && h.reps == 40, "one more set has the whole goal again")
+h.endRest(); h.finishSet(now: at(300))
+check(h.logs.last?.reps == 40 && h.index == 1, "it can be logged with no clock too")
+h.startHold(now: at(300)); check(h.holdFrom == nil, "an exercise by reps is not held")
+let interrupted = h.plan[1].name
+h.add(core[1])
+check(h.exercise?.name == "פלאנק עם משקל" && h.choosing && h.exercise?.timed == true && h.restUntil != nil && h.lastAt == 0 && h.plan.count == 3, "an exercise is added, and it is the next one")
+h.weight = 5; h.choosing = false; h.endRest()
+for i in 0..<3 { h.finishSet(now: at(400 + Double(i))); h.endRest() }
+check(h.exercise?.name == interrupted, "after it, the one that waited")
+h.add(core[1])
+check(h.plan.count == 3 && h.exercise?.name == "פלאנק עם משקל" && h.exercise?.sets == 4 && h.setsDone == 3, "the same one again is one more set, not a double")
+h.go(2)
+h.add(timedDay.names![0])
+check(h.index == 2 && h.lastAt == 1 && h.weight == 0 && !h.choosing, "one that was done before comes with its weight")
+check(copyable(h) && h.result?.sets.first == .init(n: "פלאנק צידי עם משקולות", w: 10, r: 40, t: 1), "it is saved and loaded, and the page is told that it is seconds")
+let oldWord = #"{"plan":[{"name":"א","weight":10,"reps":8,"sets":2,"choose":false,"done":1}],"id":"x","day":"","sent":false,"rest":90,"logs":[],"started":0,"begun":true,"index":0,"weight":10,"reps":8,"effort":{},"restLength":90,"choosing":false,"skippedAsk":[]}"#
+check((try? JSONDecoder().decode(Session.self, from: Data(oldWord.utf8)))?.setsDone == 1, "a workout that the version before kept goes on")
+w = Session(timedDay, started: t0); w.begin(now: t0)
+check(tell(.hold) && w.holdFrom != nil && !tell(.hold) && !tell(.numbers, reps: 60), "held from the iPhone, once")
+let holding = Live.read(try JSONEncoder().encode(w.live(now: t0, pulse: 130, zones: timedDay.zones)))!
+check(holding.hold == at(5) && holding.z == 3 && holding.now?.t == 1 && holding.change == "פלאנק צידי עם משקולות" && holding.drop == true, "the iPhone sees the hold, the zone and what can be changed")
+check(tell(.cancel) && w.holdFrom == nil && w.logs.isEmpty && !tell(.cancel), "and can call it off")
+check(tell(.numbers, reps: 300) && w.reps == 300 && !tell(.pick, 7), "five minutes are fine")
+check(tell(.plus) && w.plan[0].sets == 3 && tell(.minus) && tell(.minus) && !tell(.minus) && w.plan[0].sets == 1, "sets from the iPhone, never less than one")
+var bring = LiveCommand(act: .add, id: w.id, step: w.step, item: core[3])
+check(w.obey(bring, now: t0) && w.exercise?.name == "כפיפות בטן בכבל" && !w.obey(.init(act: .add, id: w.id, step: w.step), now: t0), "an exercise from the iPhone")
+bring.item?.r = 5000
+bring.step = w.step
+check(!w.obey(bring, now: t0), "but not one that makes no sense")
+
+// Strava
+var toStrava = h.result!
+toStrava.detail = .init(start: t0.timeIntervalSince1970, secs: 420, title: "ליבה", cal: 80, at: [0, 5, 5, 11, 900], hr: [90, 95, 96, 999, 100])
+let israel = TimeZone(identifier: "Asia/Jerusalem")!
+let made = StravaFile.make(toStrava, zone: israel)!
+check(made.start_time == "2027-01-15T10:00:00+02:00" && made.utc_offset == 7200 && made.elapsed_time == 420 && made.total_calories == 80, "when it was, by the clock here")
+check(made.streams == .init(time: [0, 5], heartrate: [90, 95]), "only pulses that make sense, each second once")
+check(made.sets.count == h.logs.count && made.sets[0] == .init(exercise_type: "SIDE_PLANK", repetitions: nil, weight: 10, duration: 40), "seconds are a duration, not reps")
+check(StravaFile.words(toStrava).hasPrefix("פלאנק צידי עם משקולות: 10 ק״ג, 40 שניות\n") && StravaFile.title(toStrava) == "ליבה", "the names stay in the words of TEEP")
+check(StravaFile.make(h.result!) == nil && StravaFile.make(ran) == nil, "nothing to make with no time, or from a run")
+for (n, k) in [("לחיצת חזה עם משקולות יד", "DUMBBELL_BENCH_PRESS"), ("פשיטת מרפקים בפולי עליון", "CABLE_TRICEPS_PUSHDOWN"), ("משיכה בפולי עליון", "LAT_PULLDOWN"), ("מתח", "PULL_UP_GENERIC"), ("הרמות רגליים בתלייה", "LEG_RAISE_GENERIC"), ("תלייה על מתח", "DEAD_HANG"),
+               ("כפיפת מרפקים עם מוט W", "STANDING_EZ_BAR_BICEPS_CURL"), ("דדליפט רומני עם מוט", "BARBELL_ROMANIAN_DEADLIFT"), ("סקוואט במכונת סמית", "SMITH_MACHINE_SQUAT"), ("שכיבות סמיכה", "PUSH_UP_GENERIC"), ("פרפר הפוך במכונה", "LATERAL_RAISE_GENERIC"), ("משהו אחר", "TOTAL_BODY_GENERIC")] {
+    check(StravaFile.kind(n) == k, "Strava: \(n)")
+}
 
 // The morning
 func night(_ a: Double, _ b: Double) -> DateInterval { DateInterval(start: at(a * 3600), end: at(b * 3600)) }

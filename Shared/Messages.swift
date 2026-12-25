@@ -35,8 +35,25 @@ struct DayPlan: Codable, Equatable {
         /// The last time.
         var lw: Double?
         var lr: Int?
+        /// 1 = held for time, and `r` is seconds.
+        var t: Int? = nil
 
-        var fine: Bool { !n.isEmpty && n.count <= 80 && (0...500).contains(w ?? 0) && (1...200).contains(r) && (1...20).contains(s) }
+        var fine: Bool { !n.isEmpty && n.count <= 80 && (0...500).contains(w ?? 0) && (1...(t == 1 ? 900 : 200)).contains(r) && (1...20).contains(s) }
+    }
+    /// A name may end with marks: * = body weight, ~ = held for time.
+    struct Catalog: Codable, Equatable {
+        struct Group: Codable, Equatable { var g: String; var n: [String] }
+        /// Reps and sets for an exercise that was never done.
+        var r: Int
+        var s: Int
+        var l: [Group]
+
+        func items(_ g: Group) -> [Item] {
+            g.n.map { raw in
+                let marks = raw.reversed().prefix { $0 == "*" || $0 == "~" }, held = marks.contains("~")
+                return Item(n: String(raw.dropLast(marks.count)), w: marks.contains("*") ? 0 : nil, r: held ? 30 : r, s: s, t: held ? 1 : nil)
+            }.filter(\.fine)
+        }
     }
     var v: Int
     var day: String
@@ -65,6 +82,12 @@ struct DayPlan: Codable, Equatable {
     /// Which of them the workout of today is, if it is one.
     var own: String? = nil
     var more: [Other]? = nil
+    /// Exercises that can be added in the middle of a workout, the person's own first.
+    var names: [Item]? = nil
+    /// The whole list of the page, by muscle.
+    var cat: Catalog? = nil
+    /// The top of the first four pulse zones.
+    var zones: [Int]? = nil
 
     /// What can be chosen. The page leaves out the workout that waits today. It comes back once it is done, or when the plan is of an earlier day.
     func others(today: String, done: Bool) -> [Other] {
@@ -85,6 +108,9 @@ struct DayPlan: Codable, Equatable {
               (p.run ?? []).count <= 80, (p.run ?? []).allSatisfy(\.fine)
         else { return nil }
         p.more = p.more?.filter(\.fine)
+        p.names = p.names.map { Array($0.filter(\.fine).prefix(80)) }
+        if let c = p.cat, !(1...200).contains(c.r) || !(1...20).contains(c.s) || c.l.count > 20 { p.cat = nil }
+        if let z = p.zones, z.count != 4 || z != z.sorted() || !z.allSatisfy({ (60...230).contains($0) }) { p.zones = nil }
         return p
     }
 }
@@ -109,6 +135,19 @@ struct WorkoutResult: Codable, Equatable {
         var n: String
         var w: Double
         var r: Int
+        /// 1 = `r` is seconds, 0 = reps. No word = a watch app from before this was known.
+        var t: Int? = nil
+    }
+    /// Only for the file that goes to Strava. The TEEP page does not get it.
+    struct Detail: Codable, Equatable {
+        /// Seconds since 1970, and the length of the workout in seconds.
+        var start: Double
+        var secs: Int
+        var title: String? = nil
+        var cal: Int? = nil
+        /// The pulse: seconds from the start, and the beats.
+        var at: [Int]? = nil
+        var hr: [Int]? = nil
     }
     var v = 1
     var id: String
@@ -119,6 +158,7 @@ struct WorkoutResult: Codable, Equatable {
     /// "A", "B" or "F" when it was chosen on top of the plan of the day.
     var extra: String? = nil
     var run: RunResult? = nil
+    var detail: Detail? = nil
 }
 
 /// The date the way TEEP writes it, by the clock of this device.

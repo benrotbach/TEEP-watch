@@ -110,7 +110,7 @@ part() {
     boot "$WATCH"
     xcrun simctl install "$WATCH" build/dd/Build/Products/Debug-watchsimulator/TeepWatch.app
     mkdir -p out/shots
-    for s in ${SHOTS:-start other otherplan set pick menu rest next ask done none choose runstart runwork runfast runrest runeasy rundone face}; do
+    for s in ${SHOTS:-start other otherplan set holdset hold add addlist pick menu rest next ask done none choose runstart runwork runfast runrest runeasy rundone face}; do
       SIMCTL_CHILD_TEEP_SCREEN=$s xcrun simctl launch --terminate-running-process "$WATCH" com.teepapp.teep.watchkitapp
       if [ "$s" = start ]; then sleep 15; else sleep 4; fi
       xcrun simctl io "$WATCH" screenshot "$PWD/out"/shots/$s.png
@@ -146,7 +146,7 @@ part() {
     [ -d $W ] || W=$A/Watch/TeepWatch.app
     xcrun simctl install "$WATCH" $W
     mkdir -p out/live
-    for s in set rest list ask over lost small; do
+    for s in set zones holding holdadd rest list ask over lost small lock strava stravaon; do
       SIMCTL_CHILD_TEEP_LIVE=$s xcrun simctl launch --terminate-running-process "$PHONE" com.teepapp.teep
       if [ $s = set ]; then sleep 15; else sleep 5; fi
       xcrun simctl io "$PHONE" screenshot "$PWD/out"/live/$s.png
@@ -161,7 +161,7 @@ part() {
     xcrun simctl io "$WATCH" screenshot "$PWD/out"/live/talk-watch.png
     echo "THE TALK: $said"
     # from set 2 of the first exercise: one more set with a heavier weight, then the third exercise
-    [ "$said" = "seen 1.0.0, after a set 2.0.1 weight 62.5, after a choice 2.2.1" ]
+    [ "$said" = "seen 1.0.0, after a set 2.0.1 weight 62.5, after a choice 2.2.1, added 1 3 of 5, holding true, held true" ]
     ;;
   # only the question about effort on the iPhone, in the rest and at the end, with time to load. A white picture is a small file
   look)
@@ -206,10 +206,13 @@ part() {
     sleep 4
     xcrun simctl io "$PHONE" screenshot "$PWD/out"/home.png
     ;;
-  # certificate and profiles for the three parts, then the signed package. The keys come from Codemagic, never from here
+  # certificate and profiles for the four parts, then the signed package. The keys come from Codemagic, never from here
   sign)
     [ -n "$CERTIFICATE_PRIVATE_KEY" ] || { echo "CERTIFICATE_PRIVATE_KEY is missing (group: signing)"; return 1; }
     keychain initialize
+    # the locked screen of the iPhone is a part of its own. Only when it is not there yet
+    app-store-connect bundle-ids list --bundle-id-identifier com.teepapp.teep.lock --strict-match-identifier | grep -q com.teepapp.teep.lock ||
+      app-store-connect bundle-ids create com.teepapp.teep.lock --name "TEEP lock screen" --platform IOS
     app-store-connect fetch-signing-files com.teepapp.teep --type IOS_APP_STORE --create
     python3 scripts/package.py profiles
     keychain add-certificates

@@ -120,6 +120,55 @@ final class FlowTests: XCTestCase {
         XCTAssertTrue(app.buttons["other"].waitForExistence(timeout: 10), app.debugDescription)
     }
 
+    /// A plank with the clock: once to the end, once stopped, once called off. Then an exercise from the list.
+    func testHoldAndAdd() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["TEEP_SCREEN"] = "holdflow"
+        app.launch()
+        XCTAssertTrue(app.buttons["finish"].waitForExistence(timeout: 30), app.debugDescription)
+        app.buttons["finish"].tap()
+        XCTAssertTrue(app.buttons["cancelHold"].waitForExistence(timeout: 5), app.debugDescription)
+        app.buttons["cancelHold"].tap()
+        XCTAssertTrue(app.buttons["finish"].waitForExistence(timeout: 5), app.debugDescription)
+        app.buttons["finish"].tap()
+        // five seconds to get ready and five to hold, and then the rest begins by itself
+        XCTAssertTrue(app.buttons["skip"].waitForExistence(timeout: 25), app.debugDescription)
+        app.buttons["skip"].tap()
+        XCTAssertTrue(app.buttons["finish"].waitForExistence(timeout: 5), app.debugDescription)
+        app.buttons["finish"].tap()
+        XCTAssertTrue(app.buttons["stopHold"].waitForExistence(timeout: 5), app.debugDescription)
+        Thread.sleep(forTimeInterval: 6.5)
+        app.buttons["stopHold"].tap()
+        XCTAssertTrue(app.buttons["skip"].waitForExistence(timeout: 10), app.debugDescription)
+        app.buttons["skip"].tap()
+    }
+
+    func testNewExercise() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["TEEP_SCREEN"] = "set"
+        app.launch()
+        XCTAssertTrue(app.buttons["exercise"].waitForExistence(timeout: 30), app.debugDescription)
+        app.buttons["exercise"].tap()
+        XCTAssertTrue(app.buttons["go0"].waitForExistence(timeout: 10), app.debugDescription)
+        find(app, "newExercise").tap()
+        XCTAssertTrue(app.buttons["otherName"].waitForExistence(timeout: 10), app.debugDescription)
+        find(app, "group0").tap()
+        XCTAssertTrue(app.buttons["item1"].waitForExistence(timeout: 10), app.debugDescription)
+        app.buttons["item1"].tap()
+        XCTAssertTrue(shows(app, "שכיבות סמיכה"), app.debugDescription)
+        app.buttons["finish"].tap()
+        XCTAssertTrue(app.buttons["skip"].waitForExistence(timeout: 10), app.debugDescription)
+    }
+
+    /// Turns the page until the button is there.
+    private func find(_ app: XCUIApplication, _ id: String) -> XCUIElement {
+        for _ in 0..<6 where !(app.buttons[id].exists && app.buttons[id].isHittable) { app.swipeUp() }
+        XCTAssertTrue(app.buttons[id].exists, app.debugDescription)
+        return app.buttons[id]
+    }
+
     /// The name in the line carries marks of direction that cannot be seen, so only its end is compared.
     private func sets(_ app: XCUIApplication, _ n: Int) -> Bool {
         app.staticTexts.matching(NSPredicate(format: "identifier == 'setsNow' AND label ENDSWITH %@", "· \(n) סטים")).firstMatch.waitForExistence(timeout: 5)

@@ -1,7 +1,7 @@
 # Is the package complete? usage: package.py <Teep.app> | package.py profiles
 import glob, os, plistlib, subprocess, sys
 APP = "com.teepapp.teep"
-NEED = {APP: ["healthkit"], APP + ".watchkitapp": ["healthkit", "groups"], APP + ".watchkitapp.face": ["groups"]}
+NEED = {APP: ["healthkit"], APP + ".watchkitapp": ["healthkit", "groups"], APP + ".watchkitapp.face": ["groups"], APP + ".lock": []}
 bad = []
 def ok(what, right):
     print("ok  " if right else "BAD ", what)
@@ -22,7 +22,7 @@ if sys.argv[1] == "profiles":
 else:
     phone = sys.argv[1]
     watch = phone + "/Watch/TeepWatch.app"
-    parts = [phone, watch, watch + "/PlugIns/TeepFace.appex"]
+    parts = [phone, watch, watch + "/PlugIns/TeepFace.appex", phone + "/PlugIns/TeepLock.appex"]
     info = []
     for p, name in zip(parts, NEED):
         ok("part " + name, os.path.exists(p + "/Info.plist"))

@@ -9,6 +9,10 @@ on:
         type: choice
         default: macos-26-intel
         options: [macos-26-intel, macos-26, macos-15, macos-15-intel]
+      parts:
+        description: Which parts, as a list
+        type: string
+        default: '["compile"]'
 permissions:
   contents: read
 jobs:
@@ -22,151 +26,34 @@ jobs:
       - name: Rules of the workout
         run: |
           mkdir -p build
-          swiftc Shared/Messages.swift Shared/Live.swift Shared/Today.swift Shared/Morning.swift Shared/Runs.swift Sources/Session.swift Sources/RunSession.swift Tests/main.swift -o build/rules
+          swiftc Shared/Messages.swift Shared/Live.swift Shared/Today.swift Shared/Morning.swift Shared/Runs.swift Shared/StravaFile.swift Sources/Session.swift Sources/RunSession.swift Tests/main.swift -o build/rules
           build/rules
-  watch:
-    if: github.event_name == 'workflow_dispatch' # the Mac checks run on Codemagic (codemagic.yaml); here only by hand
-    runs-on: ${{ inputs.mac || 'macos-26-intel' }}
-    timeout-minutes: 45
+  mac:
+    if: github.event_name == 'workflow_dispatch' # a Mac only by hand
+    runs-on: ${{ inputs.mac || 'macos-26' }}
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        part: [pictures, tapping, measuring]
+        part: ${{ fromJSON(inputs.parts || '["phone","pictures","tapping","measuring","live"]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Newest Xcode 26 on this Mac
         run: echo "DEVELOPER_DIR=$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)/Contents/Developer" >> "$GITHUB_ENV"
-      - name: What is on this Mac
-        run: |
-          xcodebuild -version
-          xcrun simctl list runtimes | grep -i watch
-      - name: Project
-        run: |
-          mkdir -p build
-          curl -fsSL -o build/xcodegen.zip https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip
-          echo "85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b  build/xcodegen.zip" | shasum -a 256 -c
-          unzip -q build/xcodegen.zip -d build
-          build/xcodegen/bin/xcodegen generate
-      - name: Pick an Apple Watch Ultra
-        run: |
-          mkdir -p build
-          xcrun simctl list devices available -j > build/devices.json
-          python3 - >> "$GITHUB_ENV" <<'PY'
-          import json, sys
-          d = json.load(open("build/devices.json"))["devices"]
-          key = lambda r: [int(x) for x in r.rsplit("watchOS-", 1)[1].split("-")]
-          found = [(key(r), x["name"], x["udid"]) for r, l in d.items() if "watchOS" in r for x in l if "Ultra" in x["name"]]
-          if not found: sys.exit("no Apple Watch Ultra simulator")
-          v, name, udid = max(found)
-          print("UDID=" + udid)
-          print(name, v, file=sys.stderr)
-          PY
-      - name: Hebrew watch
-        run: |
-          P="$HOME/Library/Developer/CoreSimulator/Devices/$UDID/data/Library/Preferences"
-          mkdir -p "$P"
-          defaults write "$P/.GlobalPreferences.plist" AppleLanguages -array he
-          defaults write "$P/.GlobalPreferences.plist" AppleLocale he_IL
-          xcrun simctl boot "$UDID" && xcrun simctl bootstatus "$UDID" -b
-      - name: Build
-        if: matrix.part == 'pictures'
-        run: |
-          set -o pipefail
-          xcodebuild build -project TeepWatch.xcodeproj -scheme TeepWatch -destination "id=$UDID" -derivedDataPath build/dd CODE_SIGN_IDENTITY=- -quiet
-      - name: Pictures
-        if: matrix.part == 'pictures'
-        run: |
-          mkdir -p shots
-          xcrun simctl install "$UDID" build/dd/Build/Products/Debug-watchsimulator/TeepWatch.app
-          for s in start set rest next ask done none choose runstart runwork runfast runrest runeasy rundone face; do
-            SIMCTL_CHILD_TEEP_SCREEN=$s xcrun simctl launch --terminate-running-process "$UDID" com.teepapp.teep.watchkitapp
-            if [ "$s" = start ]; then sleep 15; else sleep 4; fi
-            xcrun simctl io "$UDID" screenshot "shots/$s.png"
-          done
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always() && matrix.part == 'pictures'
-        with:
-          name: shots
-          path: shots
-          if-no-files-found: ignore
-      - name: A whole workout by tapping
-        if: matrix.part == 'tapping'
-        run: xcodebuild test -project TeepWatch.xcodeproj -scheme TeepWatch -destination "id=$UDID" -derivedDataPath build/dd CODE_SIGN_IDENTITY=- -quiet -only-testing:TeepWatchUITests/FlowTests -resultBundlePath build/tests.xcresult
-      - name: The pulse arrives
-        if: matrix.part == 'measuring'
-        run: xcodebuild test -project TeepWatch.xcodeproj -scheme TeepWatch -destination "id=$UDID" -derivedDataPath build/dd CODE_SIGN_IDENTITY=- -quiet -only-testing:TeepWatchUITests/MeasureTests -resultBundlePath build/tests.xcresult
-      - name: Why it failed
-        if: failure() && matrix.part != 'pictures'
-        run: |
-          xcrun xcresulttool get test-results tests --path build/tests.xcresult > build/why.json || true
-          python3 - <<'PY'
-          import json
-          def walk(n):
-              if n.get("nodeType") == "Failure Message": print(n["name"][:6000])
-              for c in n.get("children", []): walk(c)
-          for n in json.load(open("build/why.json"))["testNodes"]: walk(n)
-          PY
-      - name: What the test saw
-        if: always() && matrix.part != 'pictures'
-        run: |
-          mkdir -p build/seen
-          xcrun xcresulttool export attachments --path build/tests.xcresult --output-path build/seen || true
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always() && matrix.part != 'pictures'
-        with:
-          name: seen-${{ matrix.part }}
-          path: build/seen
-          if-no-files-found: ignore
-  phone:
-    if: github.event_name == 'workflow_dispatch' # the Mac checks run on Codemagic (codemagic.yaml); here only by hand
-    runs-on: ${{ inputs.mac || 'macos-26-intel' }}
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Newest Xcode 26 on this Mac
-        run: echo "DEVELOPER_DIR=$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)/Contents/Developer" >> "$GITHUB_ENV"
-      - name: Project
-        run: |
-          mkdir -p build
-          curl -fsSL -o build/xcodegen.zip https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip
-          echo "85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b  build/xcodegen.zip" | shasum -a 256 -c
-          unzip -q build/xcodegen.zip -d build
-          build/xcodegen/bin/xcodegen generate
-      - name: Pick an iPhone
-        run: |
-          xcrun simctl list devices available -j > build/devices.json
-          python3 - >> "$GITHUB_ENV" <<'PY'
-          import json, sys
-          d = json.load(open("build/devices.json"))["devices"]
-          key = lambda r: [int(x) for x in r.rsplit("iOS-", 1)[1].split("-")]
-          found = [(key(r), "Pro Max" in x["name"], x["name"], x["udid"]) for r, l in d.items() if "iOS-" in r for x in l if "iPhone" in x["name"]]
-          if not found: sys.exit("no iPhone simulator")
-          v, _, name, udid = max(found)
-          print("UDID=" + udid)
-          print(name, v, file=sys.stderr)
-          PY
-      - name: Build, with the watch app inside
-        run: |
-          set -o pipefail
-          (xcrun simctl boot "$UDID" && xcrun simctl bootstatus "$UDID" -b) > build/boot.txt 2>&1 &
-          xcodebuild build -project TeepWatch.xcodeproj -scheme Teep -destination "id=$UDID" -derivedDataPath build/dd CODE_SIGN_IDENTITY=- -quiet
-          wait
-          find build/dd/Build/Products/Debug-iphonesimulator/Teep.app -name "*.app"
-          test -d build/dd/Build/Products/Debug-iphonesimulator/Teep.app/Watch/TeepWatch.app
-      - name: Picture
-        run: |
-          mkdir -p shots
-          xcrun simctl install "$UDID" build/dd/Build/Products/Debug-iphonesimulator/Teep.app
-          xcrun simctl launch "$UDID" com.teepapp.teep
-          sleep 25
-          xcrun simctl io "$UDID" screenshot shots/phone.png
+      - name: Project and simulators
+        run: bash scripts/mac.sh prepare
+      - name: Does it compile
+        run: bash scripts/mac.sh compile
+      - name: The part itself
+        if: matrix.part != 'compile'
+        env:
+          PART: ${{ matrix.part }}
+        run: bash scripts/mac.sh "$PART"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: phone
-          path: shots
+          name: out-${{ matrix.part }}
+          path: out
           if-no-files-found: ignore

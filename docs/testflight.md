@@ -7,6 +7,7 @@ Done once, by the owner of the Apple account. No key or password goes into this 
    - `com.teepapp.teep`: HealthKit
    - `com.teepapp.teep.watchkitapp`: HealthKit, App Groups (the group above)
    - `com.teepapp.teep.watchkitapp.face`: App Groups (the group above)
+   - `com.teepapp.teep.lock`: nothing to tick. The workflow makes it when it is missing
 3. **appstoreconnect.apple.com → Apps → New App:** iOS, Hebrew, bundle ID `com.teepapp.teep`. The name has to be free in the whole App Store.
 4. **Users and Access → Integrations → App Store Connect API:** a key with the role App Manager. The file can be downloaded once.
 5. **Codemagic → Developer Portal → Manage keys:** the key from step 4, under the name `teep`.

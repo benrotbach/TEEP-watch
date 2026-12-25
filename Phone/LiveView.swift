@@ -4,7 +4,7 @@ import SwiftUI
 @MainActor
 final class LiveDesk: ObservableObject {
     static let shared = LiveDesk()
-    @Published private(set) var live: Live?
+    @Published private(set) var live: Live? { didSet { if !staged { LockScreen.shared.show(live) } } }
     /// The last word from the watch.
     @Published private(set) var heard = Date.distantPast
     @Published var small = false
@@ -39,6 +39,16 @@ final class LiveDesk: ObservableObject {
     }
 
     func near() { if front, !staged { ask(LiveCommand(act: .look)) } }
+    /// The watch has just begun a workout and woke the app in the background.
+    func peek() { if !staged { ask(LiveCommand(act: .look)) } }
+
+    /// Exercises that can be added, from the plan that the page sent.
+    var known: [DayPlan.Item] { WatchLink.shared.day?.names ?? [] }
+    var catalog: DayPlan.Catalog? { WatchLink.shared.day?.cat }
+    func add(_ x: DayPlan.Item) {
+        guard let l = live else { return }
+        ask(LiveCommand(act: .add, id: l.id, step: l.step, item: x))
+    }
 
     private func ask(_ c: LiveCommand) {
         let press = c.act != .look
@@ -85,7 +95,7 @@ final class LiveDesk: ObservableObject {
 
     func turn(reps up: Int) {
         guard var l = live else { return }
-        l.reps = min(max(l.reps + up, 1), 100)
+        if l.now?.t == 1 { l.reps = min(max((up > 0 ? l.reps / 5 + 1 : (l.reps + 4) / 5 - 1) * 5, 5), 900) } else { l.reps = min(max(l.reps + up, 1), 100) }
         live = l
         ask(LiveCommand(act: .numbers, id: l.id, step: l.step, reps: l.reps))
     }
@@ -98,6 +108,14 @@ final class LiveDesk: ObservableObject {
     #if DEBUG
     /// Invented screens, for the pictures.
     private func stage(_ screen: String) {
+        if screen.hasPrefix("hold") || screen == "zones" {
+            heard = Date.distantFuture
+            live = Live(id: "x", at: Date(), step: "", started: Date().addingTimeInterval(-760),
+                        ex: [.init(n: "פלאנק צידי עם משקולות", d: 1, s: 3, w: 10, t: 1), .init(n: "חתירה בכבל בישיבה", d: 0, s: 3, w: 50)], index: 0, weight: 10, reps: 40, choosing: false,
+                        rest: nil, length: 90, ask: nil, did: [.init(w: 10, r: 40, t: 1)], fresh: false, sets: 1, pulse: 131, z: 3,
+                        hold: screen == "holding" ? Date().addingTimeInterval(-9) : nil, change: "פלאנק צידי עם משקולות", drop: true)
+            return
+        }
         let names = [("לחיצת חזה במכונה", 60.0), ("חתירה בכבל בישיבה", 50), ("לחיצת כתפיים במכונה", 30), ("פשיטת מרפקים בכבל", 20)]
         let over = screen.hasPrefix("over"), rest = screen == "rest" || screen == "ask"
         let n = over ? 3 : rest ? 2 : 1
@@ -110,7 +128,7 @@ final class LiveDesk: ObservableObject {
         heard = screen == "lost" ? Date().addingTimeInterval(-60) : Date.distantFuture
         live = Live(id: "x", at: Date(), step: "", started: Date().addingTimeInterval(-760),
                     ex: ex, index: over ? 4 : 0, weight: 60, reps: 10, choosing: false, rest: rest ? Date().addingTimeInterval(58) : nil, length: 90,
-                    ask: screen.hasSuffix("ask") ? names[over ? 3 : 0].0 : nil, did: did, fresh: false, sets: over ? 12 : n, pulse: 118)
+                    ask: screen.hasSuffix("ask") ? names[over ? 3 : 0].0 : nil, did: did, fresh: false, sets: over ? 12 : n, pulse: 118, z: 2, change: names[0].0, drop: true)
         small = screen == "small"
     }
 
@@ -128,6 +146,19 @@ final class LiveDesk: ObservableObject {
             press(.pick, 2)
             try? await Task.sleep(for: .seconds(4))
             said += ", after a choice \(live?.step ?? "none")"
+            press(.skip)
+            try? await Task.sleep(for: .seconds(3))
+            add(.init(n: "פלאנק צידי עם משקולות", w: 10, r: 30, s: 2, t: 1))
+            try? await Task.sleep(for: .seconds(4))
+            press(.plus)
+            try? await Task.sleep(for: .seconds(4))
+            said += ", added \(live?.now?.t ?? 0) \(live?.now?.s ?? 0) of \(live?.ex.count ?? 0)"
+            press(.hold)
+            try? await Task.sleep(for: .seconds(9))
+            said += ", holding \(live?.hold != nil)"
+            press(.done)
+            try? await Task.sleep(for: .seconds(4))
+            said += ", held \((1...12).contains(live?.did.last?.r ?? 0))"
         }
         try? said.write(to: URL.documentsDirectory.appending(path: "live.txt"), atomically: true, encoding: .utf8)
     }
@@ -163,6 +194,9 @@ struct LiveView: View {
     @EnvironmentObject var desk: LiveDesk
     let l: Live
     @State private var listing = false
+    @State private var adding = false
+    @State private var typed = ""
+    @State private var timed: Bool?
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 0.5)) { t in
@@ -175,7 +209,7 @@ struct LiveView: View {
                         .overlay(Rectangle().strokeBorder(Color.dim, lineWidth: 1))
                 }
                 Group {
-                    if l.over { over } else if let e = l.now { if l.rest != nil { rest(e, t.date) } else { set(e) } }
+                    if l.over { over } else if let e = l.now { if l.rest != nil { rest(e, t.date) } else if let h = l.hold { hold(e, h, t.date) } else { set(e) } }
                 }
                 .disabled(lost).opacity(lost ? 0.45 : 1)
             }
@@ -190,7 +224,8 @@ struct LiveView: View {
         .onAppear {
             UIApplication.shared.isIdleTimerDisabled = true
             #if DEBUG
-            if ProcessInfo.processInfo.environment["TEEP_LIVE"] == "list" { listing = true }
+            if ["list", "holdadd"].contains(ProcessInfo.processInfo.environment["TEEP_LIVE"]) { listing = true }
+            if ProcessInfo.processInfo.environment["TEEP_LIVE"] == "holdadd" { adding = true }
             #endif
         }
         .onDisappear { UIApplication.shared.isIdleTimerDisabled = false }
@@ -207,25 +242,63 @@ struct LiveView: View {
         .font(.subheadline.weight(.semibold))
     }
 
-    private var pulse: String { l.pulse > 0 ? "דופק \(l.pulse)" : "אין עדיין דופק" }
+    /// The number of the zone is always written, so the colour is never the only sign.
+    private var pulse: Text {
+        guard l.pulse > 0 else { return Text("אין עדיין דופק") }
+        guard let z = l.z else { return Text("דופק \(l.pulse)") }
+        return Text("דופק \(l.pulse) · ") + Text("אזור \(z)").bold().foregroundColor(LockCard.zoneColor(z))
+    }
     private func kilos(_ w: Double) -> String { w == 0 ? "משקל גוף" : weightText(w) + " ק״ג" }
 
     @ViewBuilder private func set(_ e: Live.Ex) -> some View {
         VStack(alignment: .leading, spacing: 18) {
             VStack(alignment: .leading, spacing: 4) {
                 Text(e.n).font(.system(size: 32, weight: .heavy)).lineLimit(2).minimumScaleFactor(0.7)
-                Text("סט \(e.d + 1) מתוך \(e.s) · \(pulse)").foregroundStyle(Color.dim)
+                (Text("סט \(e.d + 1) מתוך \(e.s) · ") + pulse).foregroundStyle(Color.dim)
             }
             numbers
             done
             if let n = l.next { Text("הבא: \(n.n)").padding(12).frame(maxWidth: .infinity, alignment: .leading).overlay(Rectangle().strokeBorder(Color.line, lineWidth: 1)) }
             Spacer(minLength: 0)
+            sets
             other
-            Button { desk.press(.done) } label: {
-                Text(l.choosing ? "בוחרים משקל" : "סיימתי סט").font(.title3.weight(.heavy)).foregroundStyle(Color.ink)
+            if e.t == 1 { plain("עשיתי בלי הטיימר, לרשום") { desk.press(.done) }.disabled(l.choosing).opacity(l.choosing ? 0.55 : 1) }
+            Button { desk.press(e.t == 1 ? .hold : .done) } label: {
+                Text(l.choosing ? "בוחרים משקל" : e.t == 1 ? "להתחיל לספור" : "סיימתי סט").font(.title3.weight(.heavy)).foregroundStyle(Color.ink)
                     .frame(maxWidth: .infinity, minHeight: 60).background(Color.lime).contentShape(Rectangle())
             }
             .buttonStyle(.plain).disabled(l.choosing).opacity(l.choosing ? 0.55 : 1)
+        }
+    }
+
+    /// The watch counts, and this is the same clock.
+    @ViewBuilder private func hold(_ e: Live.Ex, _ from: Date, _ now: Date) -> some View {
+        let past = now.timeIntervalSince(from)
+        VStack(spacing: 18) {
+            Text(past < 0 ? "מתכוננים" : "מחזיקים").font(.title3.weight(.heavy)).foregroundStyle(past < 0 ? Color.dim : Color.lime)
+            Text(clockText(past < 0 ? -past : max(0, Double(l.reps) - past))).font(.system(size: 110, weight: .heavy)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.6)
+            Text(e.n).font(.title2.weight(.heavy)).multilineTextAlignment(.center)
+            (Text("סט \(e.d + 1) מתוך \(e.s) · \(kilos(l.weight)) · ") + pulse).foregroundStyle(Color.dim)
+            Spacer(minLength: 0)
+            plain("ביטול") { desk.press(.cancel) }
+            Button { desk.press(.done) } label: {
+                Text("עצרתי, לרשום").font(.title3.weight(.heavy)).foregroundStyle(Color.ink).frame(maxWidth: .infinity, minHeight: 60).background(Color.lime).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+        }
+        .frame(maxWidth: .infinity).padding(.top, 40)
+    }
+
+    /// One more set or one less, of the exercise that the watch means now: in the rest after the last set it is still the one that was done.
+    @ViewBuilder private var sets: some View {
+        if let c = l.change {
+            VStack(alignment: .leading, spacing: 6) {
+                if c != l.now?.n { Text(c).font(.subheadline).foregroundStyle(Color.dim).lineLimit(1) }
+                HStack(spacing: 10) {
+                    plain("עוד סט") { desk.press(.plus) }
+                    plain("סט פחות") { desk.press(.minus) }.disabled(l.drop != true).opacity(l.drop == true ? 1 : 0.4)
+                }
+            }
         }
     }
 
@@ -241,13 +314,14 @@ struct LiveView: View {
                     }
                 }
                 .frame(height: 6)
-                Text(pulse).foregroundStyle(Color.dim)
+                pulse.foregroundStyle(Color.dim)
             }
             .frame(maxWidth: .infinity)
             if let a = l.ask { effort(a) }
             Text(l.fresh ? "הבא: \(e.n)" : "הבא: סט \(e.d + 1) מתוך \(e.s)").font(.headline)
             numbers
             Spacer(minLength: 0)
+            sets
             other
             HStack(spacing: 10) {
                 plain("עוד 30 שנ׳") { desk.press(.more) }
@@ -271,7 +345,7 @@ struct LiveView: View {
     @ViewBuilder private var done: some View {
         if !l.did.isEmpty {
             VStack(alignment: .leading, spacing: 4) {
-                ForEach(Array(l.did.enumerated()), id: \.offset) { i, d in Text("סט \(i + 1): \(kilos(d.w)), \(d.r) חזרות ✓").foregroundStyle(Color.dim) }
+                ForEach(Array(l.did.enumerated()), id: \.offset) { i, d in Text("סט \(i + 1): \(kilos(d.w)), \(amountText(d.r, d.t == 1)) ✓").foregroundStyle(Color.dim) }
             }
         }
     }
@@ -279,7 +353,7 @@ struct LiveView: View {
     private var numbers: some View {
         HStack(spacing: 10) {
             box(l.choosing ? "?" : l.weight == 0 ? "—" : weightText(l.weight), l.weight == 0 && !l.choosing ? "משקל גוף" : "ק״ג", "משקל") { desk.turn(weight: $0) }
-            box(String(l.reps), "חזרות", "חזרות") { desk.turn(reps: $0) }
+            box(String(l.reps), l.now?.t == 1 ? "שניות" : "חזרות", l.now?.t == 1 ? "שניות" : "חזרות") { desk.turn(reps: $0) }
         }
     }
 
@@ -306,14 +380,14 @@ struct LiveView: View {
 
     private func effort(_ name: String) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("\(name): כמה חזרות עוד יכולת?").font(.headline)
+            Text("\(name): כמה \(l.askT == 1 ? "שניות" : "חזרות") עוד יכולת?").font(.headline)
             HStack(spacing: 10) {
-                ForEach([(0, "0"), (1, "\u{2066}1–2\u{2069}"), (3, "\u{2066}3+\u{2069}")], id: \.0) { v, t in plain(t) { desk.press(.effort, v) } }
+                ForEach([(0, "0"), (1, l.askT == 1 ? "\u{2066}5–10\u{2069}" : "\u{2066}1–2\u{2069}"), (3, l.askT == 1 ? "\u{2066}15+\u{2069}" : "\u{2066}3+\u{2069}")], id: \.0) { v, t in plain(t) { desk.press(.effort, v) } }
             }
         }
     }
 
-    private var other: some View { plain("לבחור תרגיל אחר") { listing = true } }
+    private var other: some View { plain("לבחור או להוסיף תרגיל") { listing = true } }
 
     private func plain(_ title: String, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
@@ -321,6 +395,67 @@ struct LiveView: View {
                 .overlay(Rectangle().strokeBorder(Color.dim, lineWidth: 1)).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+    }
+
+    /// An exercise that is not in the workout: by its name, or from the list by muscle.
+    @ViewBuilder private var more: some View {
+        let name = typed.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        let list = desk.catalog?.l.flatMap { desk.catalog?.items($0) ?? [] } ?? []
+        let all = desk.known + list.filter { x in !desk.known.contains { $0.n == x.n } }
+        let held = timed ?? all.first { $0.n == name }.map { $0.t == 1 } ?? name.contains("פלאנק")
+        Button { adding.toggle() } label: {
+            Label("תרגיל שלא ברשימה", systemImage: adding ? "chevron.up" : "plus").font(.headline).foregroundStyle(Color.ink).frame(maxWidth: .infinity, minHeight: 52).background(Color.lime).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).padding(.top, 14)
+        if adding {
+            TextField("", text: $typed, prompt: Text("שם התרגיל").foregroundStyle(Color.dim)).font(.headline).submitLabel(.done).padding(12).frame(minHeight: 52)
+                .overlay(Rectangle().strokeBorder(Color.dim, lineWidth: 1))
+            if !name.isEmpty {
+                ForEach(Array(all.filter { $0.n.contains(name) }.prefix(6).enumerated()), id: \.offset) { _, x in item(x) }
+                HStack(spacing: 10) {
+                    choice("חזרות", !held) { timed = false }
+                    choice("זמן", held) { timed = true }
+                }
+                plain("להוסיף: \(name)") {
+                    var x = all.first { $0.n == name } ?? .init(n: String(name.prefix(60)), w: held ? 0 : nil, r: 10, s: desk.catalog?.s ?? 3)
+                    if x.t != (held ? 1 : nil) || x.r == 10 { x.t = held ? 1 : nil; if !all.contains(where: { $0 == x }) { x.r = held ? 30 : desk.catalog?.r ?? 10 } }
+                    put(x)
+                }
+            } else {
+                if !desk.known.isEmpty { DisclosureGroup("תרגילים שכבר עשית") { ForEach(Array(desk.known.enumerated()), id: \.offset) { _, x in item(x) } }.tint(Color.paper).font(.headline) }
+                ForEach(desk.catalog?.l ?? [], id: \.g) { g in
+                    DisclosureGroup(g.g) { ForEach(Array((desk.catalog?.items(g) ?? []).enumerated()), id: \.offset) { _, x in item(desk.known.first { $0.n == x.n } ?? x) } }.tint(Color.paper).font(.headline)
+                }
+            }
+        }
+    }
+
+    private func put(_ x: DayPlan.Item) {
+        desk.add(x)
+        typed = ""
+        timed = nil
+        adding = false
+        listing = false
+    }
+
+    private func item(_ x: DayPlan.Item) -> some View {
+        Button { put(x) } label: {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(x.n).font(.headline)
+                Text(amountText(x.r, x.t == 1) + " · " + (x.w.map(kilos) ?? "בוחרים משקל")).font(.subheadline).foregroundStyle(Color.dim)
+            }
+            .padding(12).frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
+            .overlay(Rectangle().strokeBorder(Color.line, lineWidth: 1)).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func choice(_ title: String, _ on: Bool, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title).font(.headline).foregroundStyle(on ? Color.ink : Color.paper).frame(maxWidth: .infinity, minHeight: 48)
+                .background(on ? Color.paper : Color.clear).overlay(Rectangle().strokeBorder(Color.dim, lineWidth: 1)).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).accessibilityAddTraits(on ? .isSelected : [])
     }
 
     /// Reads the desk and not a copy, because the workout goes on under the list.
@@ -340,6 +475,7 @@ struct LiveView: View {
                     }
                     .buttonStyle(.plain).disabled(full || l.over)
                 }
+                if !l.over { more }
             }
             .padding(20)
         }

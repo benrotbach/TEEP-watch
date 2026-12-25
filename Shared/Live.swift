@@ -8,10 +8,13 @@ struct Live: Codable, Equatable {
         var d: Int
         var s: Int
         var w: Double?
+        /// 1 = held for time.
+        var t: Int? = nil
     }
     struct Done: Codable, Equatable {
         var w: Double
         var r: Int
+        var t: Int? = nil
     }
     var v = 1
     var id: String
@@ -34,6 +37,15 @@ struct Live: Codable, Equatable {
     var fresh: Bool
     var sets: Int
     var pulse: Int
+    /// The pulse zone, 1 to 5.
+    var z: Int? = nil
+    /// Since when the exercise is held. A little ahead of now: time to get into place.
+    var hold: Date? = nil
+    /// The exercise in the question is held for time.
+    var askT: Int? = nil
+    /// The exercise that one more set or one set less is about, and whether one can be taken off.
+    var change: String? = nil
+    var drop: Bool? = nil
 
     var over: Bool { !ex.indices.contains(index) }
     var now: Ex? { over ? nil : ex[index] }
@@ -53,7 +65,7 @@ struct Live: Codable, Equatable {
 
 /// One press on the iPhone. The watch leads the workout, so it decides whether the press still fits.
 struct LiveCommand: Codable, Equatable {
-    enum Act: String, Codable { case look, done, numbers, pick, more, skip, effort }
+    enum Act: String, Codable { case look, done, numbers, pick, more, skip, effort, hold, cancel, plus, minus, add }
     var act: Act
     var id = ""
     var step = ""
@@ -61,6 +73,8 @@ struct LiveCommand: Codable, Equatable {
     var value: Int? = nil
     var weight: Double? = nil
     var reps: Int? = nil
+    /// The exercise for "add".
+    var item: DayPlan.Item? = nil
 }
 
 /// The weights TEEP uses: 0 (body weight), 2 to 10 in steps of 2, then steps of 2.5.
@@ -75,6 +89,14 @@ func clockText(_ seconds: TimeInterval) -> String {
     let s = Int(seconds.rounded(.up))
     return String(format: "%d:%02d", s / 60, s % 60)
 }
+
+/// In which of the five zones the pulse is.
+func zone(_ pulse: Int, _ tops: [Int]?) -> Int? {
+    guard pulse > 0, let tops, tops.count == 4 else { return nil }
+    return 1 + tops.filter { pulse > $0 }.count
+}
+
+func amountText(_ r: Int, _ timed: Bool) -> String { timed ? "\(r) שניות" : "\(r) חזרות" }
 
 func weightText(_ w: Double) -> String {
     w == w.rounded() ? String(Int(w)) : String(format: "%.1f", w)
