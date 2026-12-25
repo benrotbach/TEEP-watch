@@ -293,7 +293,7 @@ struct AddView: View {
             Text(title).font(.system(size: 16, weight: .heavy)).lineLimit(2).minimumScaleFactor(0.75)
             if let line { Text(line).font(.system(size: 13)).foregroundStyle(Color.dim).lineLimit(1).minimumScaleFactor(0.8) }
         }
-        .padding(.horizontal, 10).frame(maxWidth: .infinity, minHeight: 46, alignment: .leading)
+        .padding(.horizontal, 10).padding(.vertical, 5).frame(maxWidth: .infinity, minHeight: 46, alignment: .leading)
         .overlay(Rectangle().strokeBorder(Color.dim, lineWidth: 1)).contentShape(Rectangle())
     }
 }
@@ -307,14 +307,14 @@ struct HoldView: View {
             TimelineView(.periodic(from: from, by: 0.5)) { t in
                 let past = t.date.timeIntervalSince(from)
                 VStack(spacing: 4) {
-                    Text(past < 0 ? "מתכוננים" : "מחזיקים").font(.system(size: 16, weight: .heavy)).foregroundStyle(past < 0 ? Color.dim : Color.lime)
+                    Text(past < 0 ? "מתכוננים" : s.exercise?.name ?? "").font(.system(size: 15, weight: .heavy)).foregroundStyle(past < 0 ? Color.dim : Color.paper).lineLimit(1).minimumScaleFactor(0.7)
                     Text(clockText(past < 0 ? -past : max(0, goal - past))).font(.system(size: 60, weight: .heavy)).monospacedDigit()
                         .foregroundStyle(past < 0 ? Color.dim : Color.paper).minimumScaleFactor(0.6).lineLimit(1).accessibilityIdentifier("holdClock")
                     Bar(share: past < 0 ? 1 : max(0, 1 - past / goal))
                 }
             }
             PulseLine()
-            Text(s.exercise?.name ?? "").font(.system(size: 14)).foregroundStyle(Color.dim).lineLimit(1).minimumScaleFactor(0.7).frame(maxHeight: .infinity)
+            Spacer(minLength: 0)
             Button { store.cancelHold() } label: {
                 Text("ביטול").font(.system(size: 15, weight: .semibold)).frame(maxWidth: .infinity, minHeight: 36)
                     .overlay(Rectangle().strokeBorder(Color.dim, lineWidth: 1)).contentShape(Rectangle())
