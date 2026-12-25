@@ -257,9 +257,9 @@ var h = Session(timedDay, started: t0)
 h.begin(now: t0)
 h.startHold(now: t0)
 check(h.holdFrom == at(5) && h.step == "0.0.2", "five seconds to get into place")
-var early = h
-early.stopHold(now: at(3))
-check(early.holdFrom == nil && early.logs.isEmpty, "stopped before the count: nothing is logged")
+var tooSoon = h
+tooSoon.stopHold(now: at(3))
+check(tooSoon.holdFrom == nil && tooSoon.logs.isEmpty, "stopped before the count: nothing is logged")
 h.holdOver(now: at(45))
 check(h.logs == [SetLog(name: "פלאנק צידי עם משקולות", weight: 10, reps: 40, at: at(45), t: 1)] && h.restLeft(now: at(45)) == 60 && h.holdFrom == nil, "the goal was reached: it is logged, and the rest starts")
 h.startHold(now: at(50))
