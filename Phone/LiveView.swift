@@ -44,7 +44,12 @@ final class LiveDesk: ObservableObject {
 
     /// Exercises that can be added, from the plan that the page sent.
     var known: [DayPlan.Item] { WatchLink.shared.day?.names ?? [] }
-    var catalog: DayPlan.Catalog? { WatchLink.shared.day?.cat }
+    var catalog: DayPlan.Catalog? {
+        #if DEBUG
+        if staged { return .init(r: 10, s: 3, l: [.init(g: "חזה", n: ["פרפר במכונה", "שכיבות סמיכה*"]), .init(g: "גב", n: ["מתח*"]), .init(g: "בטן וליבה", n: ["פלאנק~*", "כפיפות בטן בכבל"])]) }
+        #endif
+        return WatchLink.shared.day?.cat
+    }
     func add(_ x: DayPlan.Item) {
         guard let l = live else { return }
         ask(LiveCommand(act: .add, id: l.id, step: l.step, item: x))
@@ -134,7 +139,7 @@ final class LiveDesk: ObservableObject {
 
     /// For the check with two simulators: when the watch shows its workout, one set is finished from here.
     func tryOut() async {
-        for _ in 0..<90 where live == nil { try? await Task.sleep(for: .seconds(1)) }
+        for _ in 0..<200 where live == nil { try? await Task.sleep(for: .seconds(1)) }
         var said = "no workout: \(WatchLink.shared.state) front \(front)"
         if let l = live {
             said = "seen \(l.step)"

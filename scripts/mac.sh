@@ -39,7 +39,7 @@ run_test() { # name, test class
   rm -rf build/$1.xcresult
   local code=0
   boot "$WATCH"
-  xcodebuild test "${P[@]}" -scheme TeepWatch -destination "id=$WATCH" -only-testing:TeepWatchUITests/$2 "${@:3}" -resultBundlePath build/$1.xcresult || code=$?
+  xcodebuild test "${P[@]}" -scheme TeepWatch -destination "id=$WATCH" -only-testing:TeepWatchUITests/$2 "${@:3}" -collect-test-diagnostics never -resultBundlePath build/$1.xcresult || code=$?
   mkdir -p out/seen-$1
   xcrun xcresulttool export attachments --path build/$1.xcresult --output-path out/seen-$1 || true
   xcrun xcresulttool get test-results tests --path build/$1.xcresult > build/$1.json || true
@@ -152,14 +152,20 @@ part() {
     mkdir -p out/live
     for s in set zones holding holdadd rest list ask over lost small lock strava stravaon; do
       SIMCTL_CHILD_TEEP_LIVE=$s xcrun simctl launch --terminate-running-process "$PHONE" com.teepapp.teep
-      if [ $s = set ]; then sleep 15; else sleep 5; fi
-      xcrun simctl io "$PHONE" screenshot "$PWD/out"/live/$s.png
+      sleep 5
+      # a slow Mac: an empty screen is a small file, the home screen a very big one
+      for i in $(seq 12); do
+        xcrun simctl io "$PHONE" screenshot "$PWD/out"/live/$s.png 2>/dev/null
+        z=$(stat -f %z out/live/$s.png); [ $z -gt 90000 ] && [ $z -lt 1000000 ] && break; sleep 4
+      done
+      sleep 2; xcrun simctl io "$PHONE" screenshot "$PWD/out"/live/$s.png 2>/dev/null
+      echo "SHOT $s $z after $i"
     done
     SIMCTL_CHILD_TEEP_LINK=1 SIMCTL_CHILD_TEEP_SCREEN=set xcrun simctl launch --terminate-running-process "$WATCH" com.teepapp.teep.watchkitapp
-    sleep 6
+    sleep 20
     SIMCTL_CHILD_TEEP_LIVE=try xcrun simctl launch --terminate-running-process "$PHONE" com.teepapp.teep
     local said="" f="$(xcrun simctl get_app_container "$PHONE" com.teepapp.teep data)/Documents/live.txt"
-    for i in $(seq 45); do [ -f "$f" ] && break; sleep 3; done
+    for i in $(seq 90); do [ -f "$f" ] && break; sleep 3; done
     said=$(cat "$f" || true)
     xcrun simctl io "$PHONE" screenshot "$PWD/out"/live/talk-phone.png
     xcrun simctl io "$WATCH" screenshot "$PWD/out"/live/talk-watch.png

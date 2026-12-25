@@ -24,14 +24,20 @@ final class WatchLink: NSObject, WCSessionDelegate {
         s.sendMessage(["do": d], replyHandler: { r in
             let l = r["live"] as? Data
             Task { @MainActor in answer(l != nil, l.flatMap(Live.read)) }
-        }, errorHandler: { _ in Task { @MainActor in answer(false, nil) } })
+        }, errorHandler: { e in
+            #if DEBUG
+            WatchLink.trouble = "\((e as NSError).domain) \((e as NSError).code)"
+            #endif
+            Task { @MainActor in answer(false, nil) }
+        })
     }
 
     #if DEBUG
     /// For the check with two simulators.
+    nonisolated(unsafe) static var trouble = "none"
     var state: String {
         let s = WCSession.default
-        return "activated \(s.activationState == .activated) paired \(s.isPaired) installed \(s.isWatchAppInstalled) reachable \(s.isReachable)"
+        return "activated \(s.activationState == .activated) paired \(s.isPaired) installed \(s.isWatchAppInstalled) reachable \(s.isReachable) trouble \(WatchLink.trouble)"
     }
     #endif
 
