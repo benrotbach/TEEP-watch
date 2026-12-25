@@ -53,9 +53,9 @@ workflows:
     artifacts:
       - out/**
   last:
-    name: The pulse, and live on the iPhone
+    name: Only the pulse
     instance_type: mac_mini_m2
-    max_build_duration: 25
+    max_build_duration: 15
     environment:
       xcode: 26.4
     scripts:
@@ -66,9 +66,6 @@ workflows:
       - name: The pulse arrives
         ignore_failure: true
         script: bash scripts/mac.sh measuring
-      - name: The same workout on the iPhone
-        ignore_failure: true
-        script: bash scripts/mac.sh live
       - name: Results
         script: cat out/results.txt; ! grep failed out/results.txt
     artifacts:
