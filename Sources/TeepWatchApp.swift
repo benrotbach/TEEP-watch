@@ -253,19 +253,20 @@ final class Store: ObservableObject {
         switch e {
         case .next: call(); keepRun()
         case .finished: finishRun(now: Date())
-        case .tooFast, .highPulse: buzz(.directionDown)
-        case .tooSlow: buzz(.directionUp)
+        case .tooFast, .highPulse: call(.directionDown)
+        case .tooSlow: call(.directionUp)
+        case .back: buzz(.success)
         case nil: break
         }
         return e != .finished
     }
 
-    /// One tap was too weak to notice in a real workout, so the end of a rest or of a step is told three times.
-    private func call() {
+    /// One tap was too weak to notice in a real workout, so the end of a rest or of a step is told three times, and so is a warning in a run.
+    private func call(_ h: WKHapticType = .notification) {
         Task {
             for i in 0..<3 {
                 if i > 0 { try? await Task.sleep(for: .milliseconds(900)) }
-                buzz(.notification)
+                buzz(h)
             }
         }
     }
@@ -439,12 +440,13 @@ final class Store: ObservableObject {
         var r = RunSession(steps: screen == "runeasy" ? [RunStep(n: "ריצה", m: 6000, hr: 150)] : RunSession.sample, started: now)
         if screen == "runstart" { return r }
         // 5:00 for a kilometer, or 4:30 in the picture of going too fast
-        let speed = screen == "runfast" ? 1000.0 / 270 : 1000.0 / 295
-        let lengths: [String: Double] = ["runwork": 660, "runfast": 660, "runrest": 760, "runeasy": 1104, "rundone": 1500]
+        let speed = 1000.0 / (screen == "runfast" ? 270 : screen == "runslow" ? 325 : 295)
+        let lengths: [String: Double] = ["runwork": 660, "runfast": 660, "runslow": 660, "runhigh": 300, "runrest": 760, "runeasy": 1104, "rundone": 1500]
         let length = lengths[screen] ?? 0
         let from = now.addingTimeInterval(-length)
         r.begin(now: from)
-        for s in stride(from: 1.0, through: length, by: 1) { _ = r.tick(now: from.addingTimeInterval(s), distance: s * speed, pulse: 120) }
+        for s in stride(from: 1.0, through: length, by: 1) { _ = r.tick(now: from.addingTimeInterval(s), distance: s * speed, pulse: screen == "runhigh" ? 152 : 120) }
+        if r.off != nil { r.told = .distantFuture }
         if screen == "rundone" { r.end(now: now) }
         return r
     }

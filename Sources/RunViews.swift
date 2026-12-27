@@ -37,6 +37,7 @@ struct RunView: View {
                 .handGestureShortcut(.primaryAction).accessibilityIdentifier("nextStep")
         }
         .padding(.horizontal, 6)
+        .overlay { if let f = run.off, run.warns(now: now) { RunAlert(feel: f, number: run.toldNumber, step: s) } }
     }
 
     private func headline(_ s: RunStep?, _ now: Date) -> String {
@@ -51,6 +52,28 @@ struct RunView: View {
         if let lo = s?.lo, let hi = s?.hi { return "היעד: \u{2066}\(paceText(lo))–\(paceText(hi))\u{2069} לק״מ" }
         if let hr = s?.hr { return "דופק עד \(hr)" }
         return run.index + 1 < run.steps.count ? "הבא: \(run.steps[run.index + 1].n)" : "בקצב נוח"
+    }
+}
+
+/// Outside the range: for a few seconds it fills the screen, so one look while running is enough.
+struct RunAlert: View {
+    let feel: RunSession.Feel
+    let number: Double?
+    let step: RunStep?
+
+    var body: some View {
+        VStack(spacing: 2) {
+            Text(feel == .slow ? "להגביר" : "להאט").font(.system(size: 34, weight: .black))
+            Text(number.map { feel == .pulse ? String(Int($0)) : paceText($0) } ?? "—").font(.system(size: 64, weight: .black)).monospacedDigit()
+            Text(goal).font(.system(size: 18, weight: .heavy)).monospacedDigit()
+        }
+        .lineLimit(1).minimumScaleFactor(0.6).foregroundStyle(Color.ink).padding(.horizontal, 8)
+        .frame(maxWidth: .infinity, maxHeight: .infinity).background(Color.lime)
+        .accessibilityElement(children: .combine).accessibilityIdentifier("alert")
+    }
+    private var goal: String {
+        if feel == .pulse { return "דופק · עד \(step?.hr ?? 0)" }
+        return "קצב · היעד \u{2066}\(paceText(step?.lo ?? 0))–\(paceText(step?.hi ?? 0))\u{2069}"
     }
 }
 

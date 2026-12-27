@@ -2,7 +2,7 @@ import Foundation
 
 /// One run: its steps, where we are, and when to say something. No screen code, so it is tested on its own.
 struct RunSession: Codable, Equatable {
-    enum Event: Equatable { case next, finished, tooFast, tooSlow, highPulse }
+    enum Event: Equatable { case next, finished, tooFast, tooSlow, highPulse, back }
     enum Feel: String, Codable { case fast, slow, pulse }
     struct Point: Codable, Equatable { var at: Date; var m: Double }
 
@@ -25,6 +25,11 @@ struct RunSession: Codable, Equatable {
     var off: Feel?
     var offSince: Date?
     var told: Date?
+    /// The pulse or the pace that was told about.
+    var toldNumber: Double?
+    /// What was told about and has not come back to the range yet, and since when it is fine again.
+    var warned: Feel?
+    var fineSince: Date?
 
     init(steps: [RunStep], day: String = "", started: Date) {
         self.steps = steps
@@ -71,8 +76,15 @@ struct RunSession: Codable, Equatable {
             if p < lo - RunSession.slack { return .fast }
             if p > hi + RunSession.slack { return .slow }
         }
-        if let top = s.hr, pulse > top { return .pulse }
+        // after a warning it has to come down a little under the limit, so that the watch does not chatter around it
+        if let top = s.hr, pulse > (warned == .pulse ? top - 2 : top) { return .pulse }
         return nil
+    }
+
+    /// Whether the warning still fills the screen.
+    func warns(now: Date) -> Bool {
+        guard off != nil, let told else { return false }
+        return now.timeIntervalSince(told) < 6
     }
 
     /// Called every second with the whole distance so far.
@@ -95,14 +107,27 @@ struct RunSession: Codable, Equatable {
 
         let f = feel(now: now, pulse: pulse)
         if f != off { off = f; offSince = f == nil ? nil : now }
-        guard let f, let since = offSince, now.timeIntervalSince(since) >= 8 else { return nil }
-        if let told, now.timeIntervalSince(told) < (f == .pulse ? 60 : 20) { return nil }
+        guard let f else { return fine(now: now, pulse: pulse) ? .back : nil }
+        fineSince = nil
+        guard let since = offSince, now.timeIntervalSince(since) >= 8 else { return nil }
+        if warned == f, let told, now.timeIntervalSince(told) < 30 { return nil }
         told = now
+        warned = f
+        toldNumber = f == .pulse ? Double(pulse) : pace(now: now)
         switch f {
         case .fast: return .tooFast
         case .slow: return .tooSlow
         case .pulse: return .highPulse
         }
+    }
+
+    /// True once, when it is back in the range for five seconds after a warning. No measurement is not "back".
+    private mutating func fine(now: Date, pulse: Int) -> Bool {
+        guard let w = warned, w == .pulse ? pulse > 0 : pace(now: now) != nil else { fineSince = nil; return false }
+        guard let since = fineSince else { fineSince = now; return false }
+        guard now.timeIntervalSince(since) >= 5 else { return false }
+        warned = nil; fineSince = nil; told = nil
+        return true
     }
 
     /// Goes on to the next step before this one is over.
@@ -131,7 +156,7 @@ struct RunSession: Codable, Equatable {
         stepFrom = m
         // the pace of the last step says nothing about this one
         points = points.last.map { [$0] } ?? []
-        off = nil; offSince = nil; told = nil
+        off = nil; offSince = nil; told = nil; warned = nil; fineSince = nil
         if index >= steps.count { ended = at }
     }
 
