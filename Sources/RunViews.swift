@@ -68,7 +68,7 @@ struct RunAlert: View {
             Text(goal).font(.system(size: 18, weight: .heavy)).monospacedDigit()
         }
         .lineLimit(1).minimumScaleFactor(0.6).foregroundStyle(Color.ink).padding(.horizontal, 8)
-        .frame(maxWidth: .infinity, maxHeight: .infinity).background(Color.lime)
+        .frame(maxWidth: .infinity, maxHeight: .infinity).background(Color.lime, ignoresSafeAreaEdges: [.horizontal, .bottom])
         .accessibilityElement(children: .combine).accessibilityIdentifier("alert")
     }
     private var goal: String {
