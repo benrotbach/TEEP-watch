@@ -282,17 +282,17 @@ struct LiveView: View {
         VStack(alignment: .leading, spacing: 18) {
             VStack(alignment: .leading, spacing: 4) {
                 Text(e.n).font(.system(size: 32, weight: .heavy)).lineLimit(2).minimumScaleFactor(0.7)
-                (Text("סט \(e.d + 1) מתוך \(e.s) · ") + pulse).foregroundStyle(Color.dim)
+                (Text(l.place + " · ") + pulse).foregroundStyle(Color.dim)
             }
             numbers
             done
-            if let n = l.next { Text("הבא: \(n.n)").padding(12).frame(maxWidth: .infinity, alignment: .leading).overlay(Rectangle().strokeBorder(Color.line, lineWidth: 1)) }
+            if let n = l.then ?? (l.two == 1 ? nil : l.next?.n) { Text(l.then == nil ? "הבא: \(n)" : "הבא, בלי מנוחה: \(n)").padding(12).frame(maxWidth: .infinity, alignment: .leading).overlay(Rectangle().strokeBorder(Color.line, lineWidth: 1)) }
             Spacer(minLength: 0)
             sets
             other
             if e.t == 1 { plain("עשיתי בלי הטיימר, לרשום") { desk.press(.done) }.disabled(l.choosing).opacity(l.choosing ? 0.55 : 1) }
             Button { desk.press(e.t == 1 ? .hold : .done) } label: {
-                Text(l.choosing ? "בוחרים משקל" : e.t == 1 ? "להתחיל לספור" : "סיימתי סט").font(.title3.weight(.heavy)).foregroundStyle(Color.ink)
+                Text(l.choosing ? "בוחרים משקל" : e.t == 1 ? "להתחיל לספור" : l.wm == 1 ? "סיימתי חימום" : l.then != nil ? "סיימתי, הלאה" : l.place.hasPrefix("סיבוב") ? "סיימתי סיבוב" : "סיימתי סט").font(.title3.weight(.heavy)).foregroundStyle(Color.ink)
                     .frame(maxWidth: .infinity, minHeight: 60).background(Color.lime).contentShape(Rectangle())
             }
             .buttonStyle(.plain).disabled(l.choosing).opacity(l.choosing ? 0.55 : 1)
@@ -306,7 +306,7 @@ struct LiveView: View {
             Text(past < 0 ? "מתכוננים" : "מחזיקים").font(.title3.weight(.heavy)).foregroundStyle(past < 0 ? Color.dim : Color.lime)
             Text(clockText(past < 0 ? -past : max(0, Double(l.reps) - past))).font(.system(size: 110, weight: .heavy)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.6)
             Text(e.n).font(.title2.weight(.heavy)).multilineTextAlignment(.center)
-            (Text("סט \(e.d + 1) מתוך \(e.s) · \(kilos(l.weight)) · ") + pulse).foregroundStyle(Color.dim)
+            (Text(l.place + " · \(kilos(l.weight)) · ") + pulse).foregroundStyle(Color.dim)
             Spacer(minLength: 0)
             plain("ביטול") { desk.press(.cancel) }
             Button { desk.press(.done) } label: {
@@ -319,7 +319,7 @@ struct LiveView: View {
 
     /// One more set or one less, of the exercise that the watch means now: in the rest after the last set it is still the one that was done.
     @ViewBuilder private var sets: some View {
-        if let c = l.change {
+        if l.wm == 1 { plain("לדלג על החימום") { desk.press(.cool) } } else if let c = l.change {
             VStack(alignment: .leading, spacing: 6) {
                 if c != l.now?.n { Text(c).font(.subheadline).foregroundStyle(Color.dim).lineLimit(1) }
                 HStack(spacing: 10) {
@@ -333,7 +333,7 @@ struct LiveView: View {
     @ViewBuilder private func rest(_ e: Live.Ex, _ now: Date) -> some View {
         VStack(alignment: .leading, spacing: 18) {
             VStack(spacing: 8) {
-                Text("מנוחה").font(.title3.weight(.semibold))
+                Text(l.rn ?? "מנוחה").font(.title3.weight(.semibold))
                 Text(clockText(l.left(now))).font(.system(size: 92, weight: .heavy)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.6)
                 GeometryReader { g in
                     ZStack(alignment: .leading) {
@@ -346,7 +346,7 @@ struct LiveView: View {
             }
             .frame(maxWidth: .infinity)
             if let a = l.ask { effort(a) }
-            Text(l.fresh ? "הבא: \(e.n)" : "הבא: סט \(e.d + 1) מתוך \(e.s)").font(.headline)
+            Text(l.two == 1 || l.wm == 1 ? "הבא: \(l.place) · \(e.n)" : l.fresh ? "הבא: \(e.n)" : "הבא: \(l.place)").font(.headline)
             numbers
             Spacer(minLength: 0)
             sets
@@ -491,6 +491,7 @@ struct LiveView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 10) {
                 Text(l.rest == nil ? "מה עכשיו?" : "מה אחרי המנוחה?").font(.title2.weight(.heavy)).padding(.vertical, 10)
+                if l.two == 1 { plain("להפריד את הסופר־סט") { desk.press(.split); listing = false } }
                 ForEach(Array(l.ex.enumerated()), id: \.offset) { i, e in
                     let here = i == l.index, full = e.d >= e.s
                     Button { if !here { desk.press(.pick, i) }; listing = false } label: {

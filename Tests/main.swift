@@ -137,6 +137,52 @@ check(Session(plan: Session.sample, started: t0).day.isEmpty, "the invented work
 for (what, bad) in [("another version", fromPage.replacingOccurrences(of: "\"v\":1", with: "\"v\":2")), ("negative weight", fromPage.replacingOccurrences(of: "\"w\":60", with: "\"w\":-60")), ("not JSON", "hello")] {
     check(DayPlan.read(Data(bad.utf8)) == nil, "refused: " + what)
 }
+// Warm-up sets and supersets
+let dressed = #"{"v":1,"day":"2026-12-20","title":"א","kind":"strength","done":false,"rest":90,"ex":[{"n":"א","w":60,"r":10,"s":3,"g":1,"wu":[[30,8],[45,5]]},{"n":"ב","w":50,"r":10,"s":3,"g":1,"wu":[[25,8]]},{"n":"ג","w":20,"r":12,"s":1,"wu":[[-5,8],[1]]}]}"#
+var z = Session(DayPlan.read(Data(dressed.utf8))!, started: t0)
+var zt = t0
+func press() { zt += 30; z.finishSet(now: zt) }
+z.begin(now: zt)
+check(z.weight == 30 && z.reps == 8 && z.place == "חימום 1 מתוך 2" && z.plan[2].warm == nil, "a warm-up set comes first, and nonsense is no warm-up")
+let warmStep = z.step
+z.weight = 32.5; press()
+check(z.logs.isEmpty && z.restLeft(now: zt) == 45 && z.restName == "מנוחה קצרה" && z.weight == 45 && z.place == "חימום 2 מתוך 2", "it is not logged, and the rest is short")
+z.endRest()
+check(z.step != warmStep, "a late press on the iPhone does not count for the next warm-up set")
+press(); z.endRest()
+check(z.index == 1 && z.weight == 25 && z.warming, "the warm-up of the other exercise comes before the first round")
+z.skipWarm()
+check(z.index == 0 && z.weight == 60 && z.reps == 10 && z.place == "סיבוב 1 מתוך 3" && z.pair?.then == "ב", "then round 1 with the working weight")
+z.weight = 62.5; press()
+check(z.index == 1 && z.restUntil == nil && z.weight == 50 && z.pair?.at == 2 && z.pair?.then == nil, "straight on to the other one")
+z.finishSet(now: zt + 0.4)
+check(z.logs.count == 1, "a double press counts once")
+press()
+check(z.index == 0 && z.restLeft(now: zt) == 90 && z.weight == 62.5 && z.place == "סיבוב 2 מתוך 3" && z.restName == "מנוחה" && z.round == ["א · 62.5 ק״ג", "ב · 50 ק״ג"] && z.asking == nil, "a rest after both, and the changed weight stays")
+z.endRest(); press(); press(); z.endRest(); press()
+check(z.index == 1 && z.place == "סיבוב 3 מתוך 3" && z.pair?.at == 2 && z.asking == nil, "the last round")
+let zl = Live.read(try JSONEncoder().encode(z.live(now: t0, pulse: 100)))!
+check(zl.place == "סיבוב 3 מתוך 3" && zl.two == 1 && zl.wm == nil, "the iPhone sees the round")
+press()
+check(z.index == 2 && z.restUntil != nil && z.asking == "ב", "then the next exercise")
+z.answer(.few)
+check(z.asking == "א", "and both are asked about")
+z.answer(nil)
+check(z.asking == nil && z.changing?.name == "ב", "once each")
+z.endRest(); press()
+check(z.finished && z.result!.sets.map(\.n) == ["א", "א", "א", "ב", "ב", "ב", "ג"] && z.result!.sets[0].w == 62.5, "TEEP gets the real sets only, each exercise in one piece")
+check(copyable(z), "saved and loaded with warm-ups and a superset")
+var y = Session(DayPlan.read(Data(dressed.utf8))!, started: t0); y.begin(now: t0); y.skipWarm(); y.skipWarm()
+y.split(); y.finishSet(now: t0)
+check(y.index == 0 && y.restUntil != nil && !y.paired && y.place == "סט 2 מתוך 3", "a superset that was taken apart goes on one by one")
+var x4 = Session(plan: [Exercise(name: "א", weight: 10, reps: 8, sets: 1, group: 1), Exercise(name: "ב", weight: 20, reps: 8, sets: 3, group: 1)], started: t0)
+x4.begin(now: t0); x4.finishSet(now: t0); x4.finishSet(now: t0 + 30)
+check(x4.index == 1 && x4.restUntil != nil && x4.asking == "א" && x4.pair == nil, "when one has fewer sets, the other goes on alone")
+x4.endRest(); x4.finishSet(now: t0 + 60)
+check(x4.index == 1 && x4.restUntil != nil, "with a rest each time")
+var c5 = Session(DayPlan.read(Data(dressed.utf8))!, started: t0); c5.begin(now: t0)
+check(c5.obey(LiveCommand(act: .cool, id: c5.id, step: c5.step), now: t0) && c5.index == 1 && c5.obey(LiveCommand(act: .split, id: c5.id, step: c5.step), now: t0) && !c5.paired && !c5.obey(LiveCommand(act: .split, id: c5.id, step: c5.step), now: t0), "both can be told from the iPhone")
+
 // Runs
 let runPage = #"{"v":1,"day":"2026-12-20","title":"אינטרוולים","kind":"run","done":false,"rest":90,"ex":[],"run":[{"n":"חימום","t":600,"hr":140},{"n":"עבודה","m":400,"lo":290,"hi":300,"i":1,"of":2},{"n":"התאוששות","t":90,"i":1,"of":2},{"n":"עבודה","m":400,"lo":290,"hi":300,"i":2,"of":2},{"n":"קירור","t":300}]}"#
 let runDay = DayPlan.read(Data(runPage.utf8))!

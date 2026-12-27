@@ -78,7 +78,7 @@ final class LockScreen: NSObject {
     static func state(_ l: Live) -> LockKind.ContentState {
         guard let e = l.now else { return .init(mode: .over, name: "האימון הסתיים", line: "\(l.sets) סטים") }
         let load = l.choosing ? "בוחרים משקל" : l.weight == 0 ? "משקל גוף" : weightText(l.weight) + " ק״ג"
-        var s = LockKind.ContentState(mode: .set, name: e.n, line: "סט \(e.d + 1) מתוך \(e.s) · \(load) · \(amountText(l.reps, e.t == 1))", pulse: l.pulse, zone: l.z)
+        var s = LockKind.ContentState(mode: .set, name: e.n, line: "\(l.place) · \(load) · \(amountText(l.reps, e.t == 1))", pulse: l.pulse, zone: l.z)
         if let r = l.rest {
             s.mode = .rest
             s.from = r.addingTimeInterval(-max(1, l.length))

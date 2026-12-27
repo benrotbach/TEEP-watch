@@ -196,6 +196,13 @@ struct PickView: View {
             Text(s.restUntil == nil ? "מה עכשיו?" : "מה אחרי המנוחה?").font(.system(size: 19, weight: .heavy)).lineLimit(1).minimumScaleFactor(0.7)
             ScrollView {
                 VStack(spacing: 6) {
+                    if s.paired {
+                        Button { store.split(); close() } label: {
+                            Text("להפריד את הסופר־סט").font(.system(size: 15, weight: .heavy)).foregroundStyle(Color.ink).lineLimit(1).minimumScaleFactor(0.7)
+                                .frame(maxWidth: .infinity, minHeight: 44).background(Color.lime).contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain).accessibilityIdentifier("split")
+                    }
                     ForEach(Array(s.plan.enumerated()), id: \.offset) { i, e in
                         let here = i == s.index
                         Button { store.go(i); close() } label: {
@@ -351,11 +358,13 @@ struct StopView: View {
             if store.run == nil, let e = s.changing {
                 Text("\(e.name) · \(e.sets) סטים").font(.system(size: 15, weight: .heavy)).lineLimit(1).minimumScaleFactor(0.7)
                     .accessibilityIdentifier("setsNow")
-                HStack(spacing: 8) {
+                if s.warming {
+                    change("לדלג על החימום") { store.skipWarm(); dismiss() }.accessibilityIdentifier("skipWarm")
+                } else { HStack(spacing: 8) {
                     change("עוד סט") { store.addSet() }.accessibilityIdentifier("addSet")
                     change("סט פחות") { store.dropSet(); if store.session.finished { dismiss() } }
                         .disabled(!s.canDropSet).opacity(s.canDropSet ? 1 : 0.4).accessibilityIdentifier("dropSet")
-                }
+                } }
                 if s.plan.count > 1 || s.canAdd {
                     Button { listing = true } label: {
                         Text("לבחור או להוסיף תרגיל").font(.system(size: 15, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.6)
@@ -414,7 +423,11 @@ struct SetView: View {
                 .overlay(Rectangle().strokeBorder(Color.line, lineWidth: 1)).contentShape(Rectangle())
             }
             .buttonStyle(.plain).accessibilityIdentifier("exercise")
-            if let w = s.exercise?.lastWeight, let r = s.exercise?.lastReps {
+            if s.warming {
+                note("חימום", "לקראת \(weightText(s.exercise?.weight ?? 0)) ק״ג")
+            } else if let p = s.pair {
+                note("\(p.at) מתוך 2", "אחריו: " + (p.then ?? "מנוחה"))
+            } else if let w = s.exercise?.lastWeight, let r = s.exercise?.lastReps {
                 Text("קודם: \(w == 0 ? "משקל גוף" : weightText(w) + " ק״ג"), \(amountText(r, timed))").font(.system(size: 13)).foregroundStyle(Color.dim)
                     .lineLimit(1).minimumScaleFactor(0.8)
             }
@@ -433,7 +446,7 @@ struct SetView: View {
             .focusable()
             .focused($focused)
             .digitalCrownRotation($crown, from: bottom, through: top, by: 1, sensitivity: .low, isContinuous: false, isHapticFeedbackEnabled: true)
-            MainButton(title: s.choosing ? "מסובבים למשקל" : timed ? "להתחיל לספור" : "סיימתי סט") { if timed { store.startHold() } else { store.finishSet() } }.opacity(s.choosing ? 0.55 : 1).handGestureShortcut(.primaryAction).accessibilityIdentifier("finish")
+            MainButton(title: s.choosing ? "מסובבים למשקל" : timed ? "להתחיל לספור" : s.warming ? "סיימתי חימום" : s.pair.map { $0.then == nil ? "סיימתי סיבוב" : "סיימתי, הלאה" } ?? "סיימתי סט") { if timed { store.startHold() } else { store.finishSet() } }.opacity(s.choosing ? 0.55 : 1).handGestureShortcut(.primaryAction).accessibilityIdentifier("finish")
         }
         .padding(.horizontal, 6)
         .onAppear { pick(.weight) }
@@ -442,6 +455,11 @@ struct SetView: View {
         .onChange(of: store.session.index) { pick(.weight) }
         .onChange(of: store.session.weight) { if field == .weight { crown = Double(Session.rung(store.session.weight)) } }
         .onChange(of: store.session.reps) { if field == .reps { crown = Double(store.session.reps / unit) } }
+    }
+
+    private func note(_ mark: String, _ rest: String) -> some View {
+        (Text(mark).foregroundColor(.lime).fontWeight(.heavy) + Text(" · " + rest).foregroundColor(.dim)).font(.system(size: 13)).lineLimit(1).minimumScaleFactor(0.8)
+            .accessibilityIdentifier("note")
     }
 
     private func pick(_ f: Field) {
@@ -481,8 +499,11 @@ struct RestView: View {
             } else {
             Button { store.picking = true } label: {
             VStack(spacing: 0) {
-                Text(s.lastAt != s.index ? "הבא: \(s.exercise?.name ?? "")" : "הבא: סט \(s.setsDone + 1) מתוך \(s.exercise?.sets ?? 0)")
+                Text(s.pair != nil || s.warming ? "הבא: \(s.place)" : s.lastAt != s.index ? "הבא: \(s.exercise?.name ?? "")" : "הבא: \(s.place)")
+                if let both = s.round { ForEach(both, id: \.self) { Text($0) } } else {
+                if s.lastAt != s.index, s.pair != nil || s.warming { Text(s.exercise?.name ?? "").fontWeight(.heavy) }
                 Text((s.choosing ? "בוחרים משקל" : s.weight == 0 ? "משקל גוף" : weightText(s.weight) + " ק״ג") + " · " + amountText(s.reps, s.exercise?.timed == true))
+                }
             }
             .font(.system(size: 14)).lineLimit(1).minimumScaleFactor(0.75)
             .padding(.horizontal, 6).frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -525,6 +546,10 @@ struct EffortRow: View {
     var body: some View {
         let timed = store.session.askingTimed
         VStack(spacing: 5) {
+            // after a superset it has to be said which of the two
+            if store.session.paired || store.session.restUntil != nil && store.session.plan.contains(where: { $0.group != nil && $0.name == store.session.asking }) {
+                Text(store.session.asking ?? "").font(.system(size: 14, weight: .heavy)).lineLimit(1).minimumScaleFactor(0.7)
+            }
             Text(timed ? "כמה שניות עוד יכולת?" : "כמה חזרות עוד יכולת?").font(.system(size: 14, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.8)
             HStack(spacing: 6) {
                 ForEach([(Effort.none, "0"), (.few, timed ? "\u{2066}5–10\u{2069}" : "\u{2066}1–2\u{2069}"), (.many, timed ? "\u{2066}15+\u{2069}" : "\u{2066}3+\u{2069}")], id: \.0) { e, name in

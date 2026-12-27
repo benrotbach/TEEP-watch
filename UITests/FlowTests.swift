@@ -144,6 +144,43 @@ final class FlowTests: XCTestCase {
         app.buttons["skip"].tap()
     }
 
+    /// Two warm-up sets, then the first real one. And a superset: straight on, a rest, and taken apart.
+    func testWarmAndPair() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["TEEP_SCREEN"] = "warm"
+        app.launch()
+        XCTAssertTrue(app.buttons["finish"].waitForExistence(timeout: 30), app.debugDescription)
+        XCTAssertTrue(app.buttons["weight"].label.contains("30"), app.debugDescription)
+        app.buttons["finish"].tap()
+        XCTAssertTrue(app.buttons["skip"].waitForExistence(timeout: 10), app.debugDescription)
+        app.buttons["skip"].tap()
+        XCTAssertTrue(app.buttons["finish"].waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(app.buttons["weight"].label.contains("45"), app.debugDescription)
+        app.buttons["menu"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["skipWarm"].waitForExistence(timeout: 10), app.debugDescription)
+        app.buttons["skipWarm"].tap()
+        XCTAssertTrue(app.buttons["finish"].waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(app.buttons["weight"].label.contains("60"), app.debugDescription)
+        app.terminate()
+        app.launchEnvironment["TEEP_SCREEN"] = "super1"
+        app.launch()
+        XCTAssertTrue(app.buttons["finish"].waitForExistence(timeout: 30), app.debugDescription)
+        app.buttons["finish"].tap()
+        XCTAssertTrue(shows(app, "חתירה בכבל בישיבה"), app.debugDescription)
+        XCTAssertFalse(app.buttons["skip"].exists, app.debugDescription)
+        app.buttons["finish"].tap()
+        XCTAssertTrue(app.buttons["skip"].waitForExistence(timeout: 10), app.debugDescription)
+        app.buttons["skip"].tap()
+        XCTAssertTrue(shows(app, "לחיצת חזה במכונה"), app.debugDescription)
+        app.buttons["exercise"].tap()
+        XCTAssertTrue(app.buttons["split"].waitForExistence(timeout: 10), app.debugDescription)
+        app.buttons["split"].tap()
+        XCTAssertTrue(app.buttons["finish"].waitForExistence(timeout: 10), app.debugDescription)
+        app.buttons["finish"].tap()
+        XCTAssertTrue(app.buttons["skip"].waitForExistence(timeout: 10), app.debugDescription)
+    }
+
     func testNewExercise() {
         continueAfterFailure = false
         let app = XCUIApplication()

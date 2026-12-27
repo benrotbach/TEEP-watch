@@ -24,6 +24,33 @@ struct RunStep: Codable, Equatable {
     }
 }
 
+/// One exercise of a workout that goes on, on the watch.
+struct Exercise: Codable, Equatable {
+    struct Warm: Codable, Equatable { var w: Double; var r: Int }
+    var name: String
+    var weight: Double
+    var reps: Int
+    var sets: Int
+    /// The last time: weight and reps of the first set.
+    var lastWeight: Double?
+    var lastReps: Int?
+    /// The weight is not known yet and has to be chosen before the first set.
+    var choose = false
+    /// Sets that were done today.
+    var done = 0
+    /// 1 = held for time, and `reps` is seconds.
+    var t: Int? = nil
+    /// Warm-up sets, and how many of them were done.
+    var warm: [Warm]? = nil
+    var warmDone: Int? = nil
+    /// Two exercises with the same number are done in turns.
+    var group: Int? = nil
+    var timed: Bool { t == 1 }
+    var isDone: Bool { done >= sets }
+    /// The warm-up set that waits now. After the first real set there is none any more.
+    var warmAt: Int? { let n = warmDone ?? 0; return done == 0 && n < (warm?.count ?? 0) ? n : nil }
+}
+
 /// Today, as the TEEP page tells it. The phone passes it on to the watch.
 struct DayPlan: Codable, Equatable {
     struct Item: Codable, Equatable {
@@ -37,7 +64,16 @@ struct DayPlan: Codable, Equatable {
         var lr: Int?
         /// 1 = held for time, and `r` is seconds.
         var t: Int? = nil
+        /// The warm-up sets, each one a weight and reps. They are not counted and not sent back.
+        var wu: [[Double]]? = nil
+        /// Two exercises with the same number are a superset.
+        var g: Int? = nil
 
+        /// Only warm-up sets that make sense. One that does not is no reason to refuse the plan.
+        var warm: [Exercise.Warm] {
+            guard t != 1, let wu, wu.count <= 3 else { return [] }
+            return wu.compactMap { $0.count == 2 && $0[0] > 0 && $0[0] <= 500 && (1...50).contains($0[1]) ? .init(w: $0[0], r: Int($0[1])) : nil }
+        }
         var fine: Bool { !n.isEmpty && n.count <= 80 && (0...500).contains(w ?? 0) && (1...(t == 1 ? 900 : 200)).contains(r) && (1...20).contains(s) }
     }
     /// A name may end with marks: * = body weight, ~ = held for time.

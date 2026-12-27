@@ -329,7 +329,7 @@ final class Store: ObservableObject {
         if run != nil { endRunNow(); return }
         let any = !session.logs.isEmpty
         if any { session.endNow() } else if session.extra != nil { home() } else {
-            var again = Session(plan: session.plan, started: Date())
+            var again = Session(plan: session.plan.map { var e = $0; e.warmDone = nil; return e }, started: Date())
             again.day = session.day
             again.rest = session.rest
             again.title = session.title
@@ -396,6 +396,16 @@ final class Store: ObservableObject {
         let n = name.split(whereSeparator: \.isWhitespace).joined(separator: " ")
         guard !n.isEmpty else { return }
         add(DayPlan.Item(n: String(n.prefix(60)), w: timed ? 0 : nil, r: timed ? 30 : catalog?.r ?? 10, s: catalog?.s ?? 3, t: timed ? 1 : nil))
+    }
+
+    func skipWarm() {
+        session.skipWarm()
+        buzz(.click)
+    }
+
+    func split() {
+        session.split()
+        buzz(.click)
     }
 
     func addSet() {
@@ -479,6 +489,16 @@ final class Store: ObservableObject {
             if screen == "hold" { s.holdFrom = now.addingTimeInterval(-13) }
             return s
         }
+        if screen.hasPrefix("warm") || screen.hasPrefix("super") {
+            var l = Session.sample
+            if screen.hasPrefix("warm") { l[0].warm = [.init(w: 30, r: 8), .init(w: 45, r: 5)] } else { l[0].group = 1; l[1].group = 1 }
+            s = Session(plan: l, started: s.started)
+            s.begun = true
+            if screen == "warmrest" { s.finishSet(now: now) }
+            if ["super2", "superrest"].contains(screen) { s.finishSet(now: now.addingTimeInterval(-60)) }
+            if screen == "superrest" { s.finishSet(now: now) }
+            return s
+        }
         func sets(_ n: Int) { for _ in 0..<n { s.finishSet(now: now); s.endRest() } }
         switch screen {
         case "set", "menu", "pick", "add", "addlist": sets(1)
@@ -531,7 +551,7 @@ struct MainView: View {
         let s = store.session
         if !s.begun { return "היום" }
         if s.finished { return store.saved && s.asking == nil ? "היום" : "סיום" }
-        return s.restUntil != nil ? "מנוחה" : s.holdFrom != nil ? "מחזיקים" : "סט \(s.setsDone + 1) מתוך \(s.exercise?.sets ?? 0)"
+        return s.restUntil != nil ? s.restName : s.holdFrom != nil ? "מחזיקים" : s.place
     }
 
     @ViewBuilder private var today: some View {
@@ -564,7 +584,7 @@ struct MainView: View {
         .sheet(isPresented: $store.choosing) { ChooseView().environmentObject(store) }
         .sheet(isPresented: $store.adding) { AddView().environmentObject(store) }
         #if DEBUG
-        .onAppear { if ["add", "addlist"].contains(ProcessInfo.processInfo.environment["TEEP_SCREEN"]) { store.adding = true }; if ProcessInfo.processInfo.environment["TEEP_SCREEN"] == "menu" { asking = true }; if ProcessInfo.processInfo.environment["TEEP_SCREEN"] == "pick" { store.picking = true }; if ["other", "otherplan"].contains(ProcessInfo.processInfo.environment["TEEP_SCREEN"]) { store.choosing = true } }
+        .onAppear { if ["add", "addlist"].contains(ProcessInfo.processInfo.environment["TEEP_SCREEN"]) { store.adding = true }; if ProcessInfo.processInfo.environment["TEEP_SCREEN"] == "menu" { asking = true }; if ProcessInfo.processInfo.environment["TEEP_SCREEN"] == "pick" || ProcessInfo.processInfo.environment["TEEP_SCREEN"] == "superpick" { store.picking = true }; if ["other", "otherplan"].contains(ProcessInfo.processInfo.environment["TEEP_SCREEN"]) { store.choosing = true } }
         #endif
         .font(.system(size: 15, weight: .semibold))
         .toolbar {

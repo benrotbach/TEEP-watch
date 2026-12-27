@@ -46,6 +46,18 @@ struct Live: Codable, Equatable {
     /// The exercise that one more set or one set less is about, and whether one can be taken off.
     var change: String? = nil
     var drop: Bool? = nil
+    /// 1 = a warm-up set waits now.
+    var wm: Int? = nil
+    /// Where we are, in words: which set, round or warm-up set.
+    var at2: String? = nil
+    /// What comes right after this set in a superset, with no rest.
+    var then: String? = nil
+    /// 1 = this exercise is part of a superset.
+    var two: Int? = nil
+    /// The title of the rest.
+    var rn: String? = nil
+
+    var place: String { at2 ?? "סט \((now?.d ?? 0) + 1) מתוך \(now?.s ?? 0)" }
 
     var over: Bool { !ex.indices.contains(index) }
     var now: Ex? { over ? nil : ex[index] }
@@ -65,7 +77,7 @@ struct Live: Codable, Equatable {
 
 /// One press on the iPhone. The watch leads the workout, so it decides whether the press still fits.
 struct LiveCommand: Codable, Equatable {
-    enum Act: String, Codable { case look, done, numbers, pick, more, skip, effort, hold, cancel, plus, minus, add }
+    enum Act: String, Codable { case look, done, numbers, pick, more, skip, effort, hold, cancel, plus, minus, add, cool, split }
     var act: Act
     var id = ""
     var step = ""

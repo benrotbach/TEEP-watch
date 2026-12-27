@@ -1,23 +1,5 @@
 import Foundation
 
-struct Exercise: Codable, Equatable {
-    var name: String
-    var weight: Double
-    var reps: Int
-    var sets: Int
-    /// The last time: weight and reps of the first set.
-    var lastWeight: Double?
-    var lastReps: Int?
-    /// The weight is not known yet and has to be chosen before the first set.
-    var choose = false
-    /// Sets that were done today.
-    var done = 0
-    /// 1 = held for time, and `reps` is seconds.
-    var t: Int? = nil
-    var timed: Bool { t == 1 }
-    var isDone: Bool { done >= sets }
-}
-
 /// How many reps were left in the tank, with the same values as TEEP: 0, 1 (one or two), 3 (three or more).
 enum Effort: Int, Codable, CaseIterable { case none = 0, few = 1, many = 3 }
 
@@ -55,17 +37,22 @@ struct Session: Codable, Equatable {
     var restUntil: Date?
     var restLength: TimeInterval = 90
     var choosing = false
+    /// When a superset went straight on to its other exercise.
+    var jumped: Date?
+    /// The rest that runs now is a short one, after a warm-up set.
+    var short: Bool?
     /// Since when the exercise is held. A few seconds ahead at first, to get into place.
     var holdFrom: Date?
     var title: String?
     static let ready: TimeInterval = 5
+    static let warmRest: TimeInterval = 45
 
     init(plan: [Exercise], started: Date) {
         self.plan = plan
         self.started = started
-        weight = plan.first?.weight ?? 0
-        reps = plan.first?.reps ?? 0
-        choosing = plan.first?.choose ?? false
+        weight = 0
+        reps = 0
+        open(plan.isEmpty ? 0 : lead(0))
     }
 
     init(_ p: DayPlan, started: Date) {
@@ -81,7 +68,7 @@ struct Session: Codable, Equatable {
     }
 
     private init(items: [DayPlan.Item], day: String, rest: TimeInterval, started: Date) {
-        self.init(plan: items.map { Exercise(name: $0.n, weight: $0.w ?? 0, reps: $0.r, sets: $0.s, lastWeight: $0.lw, lastReps: $0.lr, choose: $0.w == nil, t: $0.t) }, started: started)
+        self.init(plan: items.map { Exercise(name: $0.n, weight: $0.w ?? 0, reps: $0.r, sets: $0.s, lastWeight: $0.lw, lastReps: $0.lr, choose: $0.w == nil, t: $0.t, warm: $0.warm.isEmpty ? nil : $0.warm, group: $0.g) }, started: started)
         self.day = day
         self.rest = rest
         restLength = rest
@@ -101,10 +88,12 @@ struct Session: Codable, Equatable {
     var exercise: Exercise? { finished ? nil : plan[index] }
     /// The exercise that was just finished and not asked about yet.
     var asking: String? {
-        guard let i = lastAt, finished || plan[i].isDone else { return nil }
-        let name = plan[i].name
-        return effort[name] == nil && !skippedAsk.contains(name) ? name : nil
+        guard let i = lastAt else { return nil }
+        // after a superset both are asked about, one after the other
+        let both = [i] + mates(i)
+        return both.first { ($0 == i && finished) || plan[$0].isDone && (finished || restUntil != nil || $0 == i) ? open(question: plan[$0].name) : false }.map { plan[$0].name }
     }
+    private func open(question name: String) -> Bool { effort[name] == nil && !skippedAsk.contains(name) && logs.contains { $0.name == name } }
     var askingTimed: Bool { asking.map { a in plan.contains { $0.name == a && $0.timed } } ?? false }
     var skippedAsk: Set<String> = []
     mutating func answer(_ e: Effort?) {
@@ -134,16 +123,91 @@ struct Session: Codable, Equatable {
     /// `held` = how long it really was, when it was stopped before the goal. The goal stays for the next set.
     mutating func finishSet(now: Date, held: Int? = nil) {
         guard let e = exercise, restUntil == nil, !choosing else { return }
+        // the button of the next exercise of a superset is in the same place, so a double press does not count
+        if let j = jumped, now.timeIntervalSince(j) < 1, now >= j { return }
         holdFrom = nil
+        jumped = nil
+        short = nil
+        if let n = e.warmAt { finishWarm(n, now: now); return }
         logs.append(SetLog(name: e.name, weight: weight, reps: held ?? reps, at: now, t: e.t))
         keepPlace()
         lastAt = index
         plan[index].done += 1
-        if plan[index].isDone { nextExercise() }
+        let turn = nextTurn(index)
+        if let turn {
+            if turn.i != index { open(turn.i) }
+            if turn.now { jumped = now; return }
+        } else if plan[index].isDone { nextExercise() }
         if !finished {
             restLength = rest
             restUntil = now.addingTimeInterval(restLength)
         }
+    }
+
+    // MARK: warm-up sets
+
+    /// Nothing is logged. A short rest, and then the next warm-up set or the first real one.
+    private mutating func finishWarm(_ n: Int, now: Date) {
+        keepPlace()
+        lastAt = index
+        plan[index].warmDone = n + 1
+        open(lead(first(index)))
+        restLength = min(rest, Session.warmRest)
+        short = true
+        restUntil = now.addingTimeInterval(restLength)
+    }
+
+    var warming: Bool { exercise?.warmAt != nil }
+    /// How many warm-up sets were done, over the whole workout.
+    private var warmed: Int { plan.reduce(0) { $0 + ($1.warmDone ?? 0) } }
+
+    mutating func skipWarm() {
+        guard begun, warming else { return }
+        holdFrom = nil
+        plan[index].warmDone = plan[index].warm?.count ?? 0
+        open(lead(first(index)))
+    }
+
+    // MARK: supersets
+
+    /// The other exercises of the same superset.
+    private func mates(_ i: Int) -> [Int] { plan[i].group == nil ? [] : plan.indices.filter { $0 != i && plan[$0].group == plan[i].group } }
+    /// The first exercise of the superset that has sets left.
+    private func first(_ i: Int) -> Int { ([i] + mates(i)).sorted().first { !plan[$0].isDone } ?? i }
+    /// The warm-ups of both exercises come before the first round.
+    private func lead(_ i: Int) -> Int {
+        let all = ([i] + mates(i)).sorted()
+        guard all.count > 1, all.allSatisfy({ plan[$0].done == 0 }) else { return i }
+        return all.first { plan[$0].warmAt != nil } ?? i
+    }
+
+    /// After a set of a superset: which exercise comes, and whether at once, with no rest. Nil when the superset is over, or was none.
+    private func nextTurn(_ i: Int) -> (i: Int, now: Bool)? {
+        let open = ([i] + mates(i)).sorted().filter { !plan[$0].isDone }
+        guard plan[i].group != nil, let least = open.min(by: { (plan[$0].done, $0) < (plan[$1].done, $1) }) else { return nil }
+        return (least, plan[least].done < plan[i].done)
+    }
+
+    /// Where the exercise on the screen is in its superset. `then` = what comes right after it, with no rest. Nil for an ordinary set.
+    var pair: (at: Int, then: String?)? {
+        guard !finished, !warming, let o = mates(index).first else { return nil }
+        let mine = plan[index].done, other = plan[o]
+        if other.isDone { return other.done == mine + 1 ? (2, nil) : nil }
+        return other.done <= mine ? (1, other.name) : (2, nil)
+    }
+    var restName: String { short == true ? "מנוחה קצרה" : "מנוחה" }
+    /// Both exercises of the round that comes, each with its weight.
+    var round: [String]? {
+        guard let p = pair, p.then != nil, let o = mates(index).first else { return nil }
+        let load = { (w: Double) in w == 0 ? "משקל גוף" : weightText(w) + " ק״ג" }
+        return [plan[index].name + " · " + (choosing ? "בוחרים משקל" : load(weight)), plan[o].name + " · " + (plan[o].choose ? "בוחרים משקל" : load(plan[o].weight))]
+    }
+    var paired: Bool { !finished && !mates(index).isEmpty }
+
+    /// Each one on its own from now on, for example when a machine is taken.
+    mutating func split() {
+        guard paired else { return }
+        for i in mates(index) + [index] { plan[i].group = nil }
     }
 
     // MARK: an exercise that is held for time
@@ -172,6 +236,7 @@ struct Session: Codable, Equatable {
     /// An exercise that is left in the middle keeps its weight and reps for later.
     private mutating func keepPlace() {
         guard !finished else { return }
+        if let n = plan[index].warmAt { plan[index].warm?[n] = .init(w: weight, r: reps); return }
         plan[index].weight = weight
         plan[index].reps = reps
         plan[index].choose = choosing
@@ -180,6 +245,12 @@ struct Session: Codable, Equatable {
     private mutating func open(_ i: Int) {
         index = i
         guard let e = exercise else { return }
+        if let n = e.warmAt, let x = e.warm?[n] {
+            weight = x.w
+            reps = x.r
+            choosing = false
+            return
+        }
         weight = e.weight
         reps = e.reps
         choosing = e.choose
@@ -188,7 +259,7 @@ struct Session: Codable, Equatable {
     /// The next one that has sets left, down the list and then from its top.
     private mutating func nextExercise() {
         let order = Array(plan.indices.dropFirst(index + 1)) + Array(plan.indices.prefix(index + 1))
-        open(order.first { !plan[$0].isDone } ?? plan.count)
+        open(order.first { !plan[$0].isDone }.map(lead) ?? plan.count)
     }
 
     /// Any exercise that has sets left can be the one now. During a rest it is the one after it.
@@ -282,7 +353,14 @@ struct Session: Codable, Equatable {
 
 extension Session {
     /// Changes with every set, every rest and every move, so a press that comes late is not counted twice.
-    var step: String { "\(logs.count).\(index).\(restUntil != nil ? 1 : holdFrom != nil ? 2 : 0)" }
+    var step: String { "\(logs.count).\(index).\(restUntil != nil ? 1 : holdFrom != nil ? 2 : 0)" + (warmed > 0 ? ".\(warmed)" : "") }
+
+    /// "חימום 1 מתוך 2", "סיבוב 1 מתוך 3" or "סט 1 מתוך 3".
+    var place: String {
+        guard let e = exercise else { return "" }
+        if let n = e.warmAt { return "חימום \(n + 1) מתוך \(e.warm?.count ?? 0)" }
+        return (pair == nil ? "סט" : "סיבוב") + " \(e.done + 1) מתוך \(e.sets)"
+    }
 
     func live(now: Date, pulse: Int, zones: [Int]? = nil) -> Live {
         Live(id: id, at: now, step: step, started: started,
@@ -291,7 +369,8 @@ extension Session {
              rest: restUntil, length: restLength, ask: asking,
              did: finished ? [] : logs.filter { $0.name == plan[index].name }.map { .init(w: $0.weight, r: $0.reps, t: $0.t) },
              fresh: lastAt != index, sets: logs.count, pulse: pulse,
-             z: zone(pulse, zones), hold: holdFrom, askT: askingTimed ? 1 : nil, change: changing?.name, drop: canDropSet)
+             z: zone(pulse, zones), hold: holdFrom, askT: askingTimed ? 1 : nil, change: changing?.name, drop: canDropSet,
+             wm: warming ? 1 : nil, at2: place, then: pair?.then, two: paired ? 1 : nil, rn: restName)
     }
 
     /// Does what was pressed on the iPhone. False when it was about a moment that has passed.
@@ -322,6 +401,12 @@ extension Session {
         case .cancel:
             guard holding else { return false }
             cancelHold()
+        case .cool:
+            guard warming else { return false }
+            skipWarm()
+        case .split:
+            guard paired else { return false }
+            split()
         case .plus: addSet()
         case .minus:
             guard canDropSet else { return false }

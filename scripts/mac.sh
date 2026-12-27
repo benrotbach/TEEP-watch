@@ -114,7 +114,7 @@ part() {
     boot "$WATCH"
     xcrun simctl install "$WATCH" build/dd/Build/Products/Debug-watchsimulator/TeepWatch.app
     mkdir -p out/shots
-    for s in ${SHOTS:-start other otherplan set holdset hold add addlist pick menu rest next ask done none choose runstart runwork runfast runslow runhigh runrest runeasy rundone face}; do
+    for s in ${SHOTS:-start other otherplan set warm warmrest super1 super2 superrest superpick holdset hold add addlist pick menu rest next ask done none choose runstart runwork runfast runslow runhigh runrest runeasy rundone face}; do
       SIMCTL_CHILD_TEEP_SCREEN=$s xcrun simctl launch --terminate-running-process "$WATCH" com.teepapp.teep.watchkitapp
       if [ "$s" = start ]; then sleep 15; else sleep 4; fi
       xcrun simctl io "$WATCH" screenshot "$PWD/out"/shots/$s.png
@@ -143,6 +143,7 @@ part() {
   # the same taps in four pieces, for slow Macs side by side
   tap-a) together; run_test $1 FlowTests/testWholeWorkout ;;
   tap-b) together; run_test $1 FlowTests/testOneMoreSet -only-testing:TeepWatchUITests/FlowTests/testChooseExercise ;;
+  tap-e) together; run_test $1 FlowTests/testWarmAndPair ;;
   tap-c) together; run_test $1 FlowTests/testHoldAndAdd -only-testing:TeepWatchUITests/FlowTests/testNewExercise ;;
   tap-d) together; run_test $1 FlowTests/testAnotherWorkout -only-testing:TeepWatchUITests/FlowTests/testWholeRun -only-testing:TeepWatchUITests/FlowTests/testEndingEarly ;;
   # only the choice of another workout: its pictures and its taps
