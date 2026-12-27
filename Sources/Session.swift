@@ -89,6 +89,8 @@ struct Session: Codable, Equatable {
     /// The exercise that was just finished and not asked about yet.
     var asking: String? {
         guard let i = lastAt else { return nil }
+        // straight on to the other exercise of a superset: the questions wait for the rest
+        if !finished, restUntil == nil, i != index, mates(i).contains(index) { return nil }
         // after a superset both are asked about, one after the other
         let both = [i] + mates(i)
         return both.first { ($0 == i && finished) || plan[$0].isDone && (finished || restUntil != nil || $0 == i) ? open(question: plan[$0].name) : false }.map { plan[$0].name }
