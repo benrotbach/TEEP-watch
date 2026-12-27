@@ -121,6 +121,19 @@ final class LiveDesk: ObservableObject {
                         hold: screen == "holding" ? Date().addingTimeInterval(-9) : nil, change: "פלאנק צידי עם משקולות", drop: true)
             return
         }
+        if screen.hasPrefix("warm") || screen.hasPrefix("super") {
+            let warm = screen.hasPrefix("warm"), second = screen == "super2", rest = screen.hasSuffix("rest"), a = "לחיצת חזה במכונה", b = "חתירה בכבל בישיבה"
+            let one = !warm && (second || rest) ? 1 : 0
+            heard = Date.distantFuture
+            live = Live(id: "x", at: Date(), step: "", started: Date().addingTimeInterval(-300),
+                        ex: [.init(n: a, d: one, s: 3, w: 60), .init(n: b, d: rest ? one : 0, s: 3, w: 50), .init(n: "לחיצת כתפיים במכונה", d: 0, s: 3, w: 30)], index: second ? 1 : 0,
+                        weight: warm ? (rest ? 45 : 30) : second ? 50 : 60, reps: warm ? (rest ? 5 : 8) : 10, choosing: false,
+                        rest: rest ? Date().addingTimeInterval(warm ? 40 : 80) : nil, length: warm ? 45 : 90, ask: nil,
+                        did: !warm && rest ? [.init(w: 60, r: 10)] : [], fresh: !warm && rest, sets: rest ? 2 * one : one, pulse: 118, z: 2, change: second ? b : a, drop: true,
+                        wm: warm ? 1 : nil, at2: warm ? "חימום \(rest ? 2 : 1) מתוך 2" : "סיבוב \(rest ? 2 : 1) מתוך 3", then: warm || second ? nil : b, two: warm ? nil : 1,
+                        rn: warm ? "מנוחה קצרה" : "מנוחה")
+            return
+        }
         let names = [("לחיצת חזה במכונה", 60.0), ("חתירה בכבל בישיבה", 50), ("לחיצת כתפיים במכונה", 30), ("פשיטת מרפקים בכבל", 20)]
         let over = screen.hasPrefix("over"), rest = screen == "rest" || screen == "ask"
         let n = over ? 3 : rest ? 2 : 1
@@ -252,7 +265,7 @@ struct LiveView: View {
         .onAppear {
             UIApplication.shared.isIdleTimerDisabled = true
             #if DEBUG
-            if ["list", "holdadd"].contains(ProcessInfo.processInfo.environment["TEEP_LIVE"]) { listing = true }
+            if ["list", "holdadd", "superlist"].contains(ProcessInfo.processInfo.environment["TEEP_LIVE"]) { listing = true }
             if ProcessInfo.processInfo.environment["TEEP_LIVE"] == "holdadd" { adding = true }
             #endif
         }

@@ -149,14 +149,13 @@ part() {
   # only the choice of another workout: its pictures and its taps
   other) SHOTS="start other otherplan" part pictures; run_test other FlowTests/testAnotherWorkout ;;
   # the workout on the iPhone: its screens, and then a real talk between a watch and an iPhone
-  live)
-    together
-    local A=build/dd/Build/Products/Debug-iphonesimulator/Teep.app
-    local W=build/dd/Build/Products/Debug-watchsimulator/TeepWatch.app
-    [ -d $W ] || W=$A/Watch/TeepWatch.app
-    xcrun simctl install "$WATCH" $W
+  live) part screens; part talk ;;
+  screens)
+    xcodebuild build "${P[@]}" -scheme Teep -destination "id=$PHONE"
+    boot "$PHONE"
+    xcrun simctl install "$PHONE" build/dd/Build/Products/Debug-iphonesimulator/Teep.app
     mkdir -p out/live
-    for s in set zones holding holdadd rest list ask over lost small lock strava stravaon; do
+    for s in ${SCREENS:-set zones holding holdadd rest list ask over warm warmrest super super2 superrest superlist lost small lock strava stravaon}; do
       SIMCTL_CHILD_TEEP_LIVE=$s xcrun simctl launch --terminate-running-process "$PHONE" com.teepapp.teep
       sleep 5
       # a slow Mac: an empty screen is a small file, the home screen a very big one
@@ -167,6 +166,14 @@ part() {
       sleep 2; xcrun simctl io "$PHONE" screenshot "$PWD/out"/live/$s.png 2>/dev/null
       echo "SHOT $s $z after $i"
     done
+    ;;
+  talk)
+    together
+    local A=build/dd/Build/Products/Debug-iphonesimulator/Teep.app
+    local W=build/dd/Build/Products/Debug-watchsimulator/TeepWatch.app
+    [ -d $W ] || W=$A/Watch/TeepWatch.app
+    xcrun simctl install "$WATCH" $W
+    mkdir -p out/live
     SIMCTL_CHILD_TEEP_LINK=1 SIMCTL_CHILD_TEEP_SCREEN=set xcrun simctl launch --terminate-running-process "$WATCH" com.teepapp.teep.watchkitapp
     sleep 20
     SIMCTL_CHILD_TEEP_LIVE=try xcrun simctl launch --terminate-running-process "$PHONE" com.teepapp.teep

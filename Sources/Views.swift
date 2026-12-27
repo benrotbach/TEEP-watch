@@ -198,8 +198,8 @@ struct PickView: View {
                 VStack(spacing: 6) {
                     if s.paired {
                         Button { store.split(); close() } label: {
-                            Text("להפריד את הסופר־סט").font(.system(size: 15, weight: .heavy)).foregroundStyle(Color.ink).lineLimit(1).minimumScaleFactor(0.7)
-                                .frame(maxWidth: .infinity, minHeight: 44).background(Color.lime).contentShape(Rectangle())
+                            Text("להפריד את הסופר־סט").font(.system(size: 15, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.7)
+                                .frame(maxWidth: .infinity, minHeight: 40).overlay(Rectangle().strokeBorder(Color.line, lineWidth: 1)).contentShape(Rectangle())
                         }
                         .buttonStyle(.plain).accessibilityIdentifier("split")
                     }
