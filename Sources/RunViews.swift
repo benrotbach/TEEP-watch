@@ -55,7 +55,7 @@ struct RunView: View {
     }
 }
 
-/// Outside the range: for a few seconds it fills the screen, so one look while running is enough.
+/// Outside the range: for a few seconds it fills the screen, so one look while running is enough. Red = slow down, lime = faster.
 struct RunAlert: View {
     let feel: RunSession.Feel
     let number: Double?
@@ -68,7 +68,7 @@ struct RunAlert: View {
             Text(goal).font(.system(size: 18, weight: .heavy)).monospacedDigit()
         }
         .lineLimit(1).minimumScaleFactor(0.6).foregroundStyle(Color.ink).padding(.horizontal, 8)
-        .frame(maxWidth: .infinity, maxHeight: .infinity).background(Color.lime, ignoresSafeAreaEdges: [.horizontal, .bottom])
+        .frame(maxWidth: .infinity, maxHeight: .infinity).background(feel == .slow ? Color.lime : Color.stop, ignoresSafeAreaEdges: [.horizontal, .bottom])
         .accessibilityElement(children: .combine).accessibilityIdentifier("alert")
     }
     private var goal: String {

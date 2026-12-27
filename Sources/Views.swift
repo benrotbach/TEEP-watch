@@ -4,6 +4,7 @@ extension Color {
     static let ink = Color(red: 13 / 255, green: 12 / 255, blue: 10 / 255)
     static let paper = Color(red: 239 / 255, green: 235 / 255, blue: 224 / 255)
     static let lime = Color(red: 215 / 255, green: 1, blue: 46 / 255)
+    static let stop = Color(red: 1, green: 82 / 255, blue: 71 / 255)
     static let dim = Color(red: 189 / 255, green: 184 / 255, blue: 171 / 255)
     static let line = Color(red: 87 / 255, green: 83 / 255, blue: 74 / 255)
 }
