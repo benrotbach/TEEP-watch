@@ -8,8 +8,8 @@ enum Today {
     static func write(_ p: DayPlan?) { store.set(p.flatMap { try? JSONEncoder().encode($0) }, forKey: "today") }
     /// Only a plan of this very day. Yesterday's workout is never shown as today's.
     static func read(on d: Date, _ calendar: Calendar = .current, from s: UserDefaults? = nil) -> DayPlan? {
-        guard let data = (s ?? store).data(forKey: "today"), let p = DayPlan.read(data), p.day == dayText(d, calendar) else { return nil }
-        return p
+        guard let data = (s ?? store).data(forKey: "today"), let p = DayPlan.read(data) else { return nil }
+        return p.on(dayText(d, calendar))
     }
 }
 

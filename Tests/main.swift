@@ -301,6 +301,17 @@ other.weight = 40; other.choosing = false; other.finishSet(now: at(5))
 check(other.result?.extra == "B" && other.result?.day == "2026-12-26", "the page is told which one it was")
 check(String(data: try JSONEncoder().encode(other.result!), encoding: .utf8)!.contains("\"extra\":\"B\""), "in the word that the page reads")
 
+// The days after today: the watch knows its workout also when the iPhone was not opened
+let weekPage = morePage.replacingOccurrences(of: "\"own\":\"A\",\"more\"", with: "\"own\":\"A\",\"next\":[{\"day\":\"2026-12-25\",\"title\":\"רגליים\",\"kind\":\"strength\",\"own\":\"B\",\"ex\":[{\"n\":\"סקוואט\",\"w\":50,\"r\":8,\"s\":4}]},{\"day\":\"2026-12-26\",\"title\":\"מנוחה\",\"kind\":\"rest\",\"ex\":[]},{\"day\":\"2026-12-27\",\"title\":\"x\",\"kind\":\"strength\",\"ex\":[{\"n\":\"a\",\"w\":1,\"r\":0,\"s\":1}]}],\"more\"")
+let week = DayPlan.read(Data(weekPage.utf8))!
+let friday = week.on("2026-12-25")!
+check(week.on("2026-12-24") == week && week.next?.count == 2, "the same day is the same plan, and a day that makes no sense is left out")
+check(friday.title == "רגליים" && friday.ex.first?.w == 50 && !friday.done && Session(friday, started: t0).totalSets == 4, "the next day has its own workout")
+check(friday.others(today: "2026-12-25", done: false).map(\.id).joined() == "AE" && friday.others(today: "2026-12-25", done: true).map(\.id).joined() == "ABE", "what can be chosen fits that day")
+check(friday.on("2026-12-26")?.kind == "rest" && week.on("2026-12-27") == nil && week.on("2026-12-31") == nil && week.on("2026-12-23") == nil && moreDay.on("2026-12-25") == nil, "a day that is not known has no plan")
+var finished = week; finished.done = true
+check(finished.on("2026-12-25")?.done == false, "yesterday's done is not today's")
+
 // Held for time, exercises that are added, and the list of the page
 let timedPage = """
 {"v":1,"day":"2026-12-25","title":"ליבה","kind":"strength","done":false,"rest":60,"ex":[{"n":"פלאנק צידי עם משקולות","w":10,"r":40,"s":2,"t":1,"lw":10,"lr":35},{"n":"פטישים","w":12.5,"r":10,"s":2}],

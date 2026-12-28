@@ -7,7 +7,7 @@ final class WatchLink: NSObject, WCSessionDelegate {
     /// Workouts from the watch that the TEEP page has not stored yet.
     let inbox = Outbox(key: "inbox")
     var arrived: (@MainActor () -> Void)?
-    private var plan: Data?
+    private var plan: Data? = UserDefaults.standard.data(forKey: "lastPlan")
     /// The same plan, read. It is kept for the next opening, because the lists are needed before the page has loaded.
     @MainActor private(set) lazy var day: DayPlan? = UserDefaults.standard.data(forKey: "lastPlan").flatMap(DayPlan.read)
 
@@ -33,6 +33,14 @@ final class WatchLink: NSObject, WCSessionDelegate {
     }
 
     #if DEBUG
+    /// For the check with two simulators: an invented plan of yesterday that knows today. "keep" = the watch has to ask for it, "send" = it is sent.
+    @MainActor func tryPlan(_ how: String) {
+        let now = Date(), old = dayText(now.addingTimeInterval(-86_400))
+        let p = DayPlan(v: 1, day: old, title: "yesterday", kind: "rest", done: false, rest: 90, ex: [],
+                        next: [.init(day: dayText(now), title: how, kind: "strength", ex: [.init(n: "Row", w: 40, r: 8, s: 3)], own: "B")])
+        guard let d = try? JSONEncoder().encode(p) else { return }
+        if how == "keep" { UserDefaults.standard.set(d, forKey: "lastPlan") } else { send(plan: d) }
+    }
     /// For the check with two simulators.
     nonisolated(unsafe) static var trouble = "none"
     var state: String {
@@ -45,7 +53,12 @@ final class WatchLink: NSObject, WCSessionDelegate {
         guard let d = m["live"] as? Data else { return }
         Task { @MainActor in LiveDesk.shared.take(Live.read(d)) }
     }
-    func sessionReachabilityDidChange(_ s: WCSession) { Task { @MainActor in LiveDesk.shared.near() } }
+    func sessionReachabilityDidChange(_ s: WCSession) { Task { @MainActor in self.push(); LiveDesk.shared.near() } }
+    /// The watch was opened and asks for the plan. This works also when the page is not loaded: the last plan is kept, with the days after it.
+    func session(_ s: WCSession, didReceiveMessage m: [String: Any], replyHandler: @escaping ([String: Any]) -> Void) {
+        guard m["want"] as? String == "plan", let d = UserDefaults.standard.data(forKey: "lastPlan") else { replyHandler([:]); return }
+        replyHandler(["plan": d])
+    }
 
     /// Only the newest plan counts, so it goes as the "context": the watch gets it even if it is asleep now.
     @MainActor func send(plan d: Data) {
@@ -59,6 +72,8 @@ final class WatchLink: NSObject, WCSessionDelegate {
         let s = WCSession.default
         guard let plan, s.activationState == .activated, s.isPaired, s.isWatchAppInstalled else { return }
         try? s.updateApplicationContext(["plan": plan])
+        // the system brings the context when it finds the time. A watch that is awake gets the plan at once
+        if s.isReachable { s.sendMessage(["plan": plan], replyHandler: { _ in }, errorHandler: { _ in }) }
     }
 
     func session(_ s: WCSession, activationDidCompleteWith state: WCSessionActivationState, error: Error?) {

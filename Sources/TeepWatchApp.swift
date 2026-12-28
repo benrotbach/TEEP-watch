@@ -115,12 +115,18 @@ final class Store: ObservableObject {
     }
 
     private func receive(_ p: DayPlan) {
-        plan = p
+        let new = p != last
+        if new || plan == nil { plan = p }
         last = p
-        if let d = try? JSONEncoder().encode(p) { UserDefaults.standard.set(d, forKey: "plan") }
+        if new, let d = try? JSONEncoder().encode(p) { UserDefaults.standard.set(d, forKey: "plan") }
         refresh()
-        showOnFace()
+        if new { showOnFace() }
+        #if DEBUG
+        try? "\(plan?.title ?? "none") \(plan?.ex.count ?? 0) \(canBegin)".write(to: URL.documentsDirectory.appending(path: "plan.txt"), atomically: true, encoding: .utf8)
+        #endif
     }
+
+    func askPlan() { link.askPlan() }
 
     /// What only Strava needs. The iPhone keeps it from the TEEP page.
     private func detail(from start: Date, to end: Date, _ title: String?) -> WorkoutResult.Detail {
@@ -133,7 +139,7 @@ final class Store: ObservableObject {
     private func showOnFace(done: Bool = false) {
         guard keep else { return }
         var p = plan
-        if done { p?.done = true }
+        if done || isDone { p?.done = true }
         Today.write(p)
         WidgetCenter.shared.reloadAllTimelines()
     }
@@ -157,7 +163,7 @@ final class Store: ObservableObject {
             Task { await meter.stop(keep: true) }
             saved = false
         }
-        if plan?.day != today { plan = nil }
+        if plan?.day != today { plan = last?.on(today) }
         let steps = plan?.kind == "run" ? plan?.run ?? [] : []
         if steps.isEmpty { run = nil }
         else if run?.steps != steps || run?.day != today { run = RunSession(steps: steps, day: today, started: now) }
@@ -532,7 +538,7 @@ struct TeepWatchApp: App {
                 .environmentObject(store.meter)
                 .environment(\.layoutDirection, .rightToLeft)
                 .environment(\.locale, Locale(identifier: "he"))
-                .onChange(of: phase) { _, p in if p == .active { store.refresh() } }
+                .onChange(of: phase) { _, p in if p == .active { store.refresh(); store.askPlan() } }
         }
     }
 }

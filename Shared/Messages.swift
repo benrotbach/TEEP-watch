@@ -125,6 +125,30 @@ struct DayPlan: Codable, Equatable {
     /// The top of the first four pulse zones.
     var zones: [Int]? = nil
 
+    /// One of the days after this one.
+    struct Day: Codable, Equatable {
+        var day: String
+        var title: String
+        var kind: String
+        var ex: [Item]
+        var run: [RunStep]? = nil
+        var own: String? = nil
+        var fine: Bool { day.count == 10 && ex.count <= 40 && ex.allSatisfy(\.fine) && (run ?? []).count <= 80 && (run ?? []).allSatisfy(\.fine) }
+    }
+    var next: [Day]? = nil
+
+    /// The plan as it is on this day: the watch knows its workout also when the iPhone was not opened since. Nil when the day is not known.
+    func on(_ today: String) -> DayPlan? {
+        if day == today { return self }
+        guard let n = next?.first(where: { $0.day == today }) else { return nil }
+        var p = self
+        p.more = others(today: today, done: false).filter { $0.id != n.own }
+        p.day = n.day; p.title = n.title; p.kind = n.kind; p.ex = n.ex; p.run = n.run; p.own = n.own
+        p.done = false
+        p.next = next?.filter { $0.day > today }
+        return p
+    }
+
     /// What can be chosen. The page leaves out the workout that waits today. It comes back once it is done, or when the plan is of an earlier day.
     func others(today: String, done: Bool) -> [Other] {
         var l = more ?? []
@@ -144,6 +168,7 @@ struct DayPlan: Codable, Equatable {
               (p.run ?? []).count <= 80, (p.run ?? []).allSatisfy(\.fine)
         else { return nil }
         p.more = p.more?.filter(\.fine)
+        p.next = p.next.map { Array($0.filter(\.fine).prefix(7)) }
         p.names = p.names.map { Array($0.filter(\.fine).prefix(80)) }
         if let c = p.cat, !(1...200).contains(c.r) || !(1...20).contains(c.s) || c.l.count > 20 { p.cat = nil }
         if let z = p.zones, z.count != 4 || z != z.sorted() || !z.allSatisfy({ (60...230).contains($0) }) { p.zones = nil }

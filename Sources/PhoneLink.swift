@@ -36,7 +36,16 @@ final class PhoneLink: NSObject, WCSessionDelegate {
     /// No data = there is no workout now.
     private static func pack(_ l: Live?) -> [String: Any] { ["live": l.flatMap { try? JSONEncoder().encode($0) } ?? Data()] }
 
+    /// Asks the iPhone for the plan. This also wakes TEEP there, so it does not have to be opened.
+    func askPlan() {
+        let s = WCSession.default
+        guard s.activationState == .activated, s.isReachable else { return }
+        s.sendMessage(["want": "plan"], replyHandler: { [weak self] in self?.read($0) }, errorHandler: { _ in })
+    }
+    func sessionReachabilityDidChange(_ s: WCSession) { askPlan() }
+
     func session(_ s: WCSession, didReceiveMessage m: [String: Any], replyHandler: @escaping ([String: Any]) -> Void) {
+        if m["plan"] != nil { read(m); replyHandler([:]); return }
         guard let d = m["do"] as? Data, d.count < 4000, let c = try? JSONDecoder().decode(LiveCommand.self, from: d) else { replyHandler([:]); return }
         Task { @MainActor in replyHandler(PhoneLink.pack(self.asked?(c))) }
     }
@@ -56,6 +65,7 @@ final class PhoneLink: NSObject, WCSessionDelegate {
     func session(_ s: WCSession, activationDidCompleteWith state: WCSessionActivationState, error: Error?) {
         read(s.receivedApplicationContext)
         flush()
+        askPlan()
     }
     func session(_ s: WCSession, didReceiveApplicationContext context: [String: Any]) { read(context) }
     func session(_ s: WCSession, didFinish t: WCSessionUserInfoTransfer, error: Error?) {

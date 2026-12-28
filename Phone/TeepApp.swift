@@ -13,6 +13,9 @@ struct TeepApp: App {
     init() {
         // at every launch, also in the background: this is how the watch says that a workout began
         LockScreen.shared.listen()
+        #if DEBUG
+        if let how = ProcessInfo.processInfo.environment["TEEP_PLAN"] { WatchLink.shared.tryPlan(how) }
+        #endif
         WatchLink.shared.start()
     }
 
