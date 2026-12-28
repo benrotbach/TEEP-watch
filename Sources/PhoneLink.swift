@@ -6,6 +6,8 @@ final class PhoneLink: NSObject, WCSessionDelegate {
     private let out = Outbox(key: "outbox")
     private var got: (@MainActor (DayPlan) -> Void)?
     private var asked: (@MainActor (LiveCommand) -> Live?)?
+    /// How many times in a row the question for the plan has failed.
+    @MainActor private var failed = 0
 
     func start(asked: @escaping @MainActor (LiveCommand) -> Live?, _ got: @escaping @MainActor (DayPlan) -> Void) {
         self.got = got
@@ -41,10 +43,35 @@ final class PhoneLink: NSObject, WCSessionDelegate {
         guard WCSession.isSupported() else { return }
         let s = WCSession.default
         // a link that did not open is opened again, and then the plan is asked for
+        PhoneLink.note("ask: state \(s.activationState.rawValue) reachable \(s.isReachable)")
         guard s.activationState == .activated else { s.activate(); return }
         flush()
         guard s.isReachable else { return }
-        s.sendMessage(["want": "plan"], replyHandler: { [weak self] in self?.read($0) }, errorHandler: { _ in })
+        s.sendMessage(["want": "plan"], replyHandler: { [weak self] r in
+            PhoneLink.note("answer: \((r["plan"] as? Data)?.count ?? 0)")
+            self?.read(r)
+            Task { @MainActor in self?.failed = 0 }
+        }, errorHandler: { [weak self] e in
+            PhoneLink.note("no answer: \((e as NSError).domain) \((e as NSError).code)")
+            Task { @MainActor in self?.again() }
+        })
+    }
+    /// An iPhone that is only waking up may miss the first question, so it is asked twice more.
+    @MainActor private func again() {
+        failed += 1
+        guard failed < 3 else { failed = 0; return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in self?.askPlan() }
+    }
+    /// For the check with two simulators: what happened on the link, line by line.
+    static func note(_ t: String) {
+        #if DEBUG
+        DispatchQueue.main.async {
+            let f = URL.documentsDirectory.appending(path: "link.txt")
+            try? FileManager.default.createDirectory(at: URL.documentsDirectory, withIntermediateDirectories: true)
+            let old = (try? String(contentsOf: f, encoding: .utf8)) ?? ""
+            try? (old + "\(Date().formatted(.iso8601)) \(t)\n").write(to: f, atomically: true, encoding: .utf8)
+        }
+        #endif
     }
     func sessionReachabilityDidChange(_ s: WCSession) { askPlan() }
 
@@ -63,10 +90,12 @@ final class PhoneLink: NSObject, WCSessionDelegate {
 
     private func read(_ context: [String: Any]) {
         guard let d = context["plan"] as? Data, let p = DayPlan.read(d) else { return }
+        PhoneLink.note("plan of \(p.day)")
         Task { @MainActor in self.got?(p) }
     }
 
     func session(_ s: WCSession, activationDidCompleteWith state: WCSessionActivationState, error: Error?) {
+        PhoneLink.note("opened: \(state.rawValue) \(error.map { "\($0)" } ?? "")")
         read(s.receivedApplicationContext)
         flush()
         askPlan()

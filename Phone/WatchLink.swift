@@ -46,9 +46,16 @@ final class WatchLink: NSObject, WCSessionDelegate {
                         next: [.init(day: dayText(now), title: how, kind: "strength", ex: [.init(n: "Row", w: 40, r: 8, s: 3)], own: "B")])
         guard let d = try? JSONEncoder().encode(p) else { return }
         if how == "keep" { UserDefaults.standard.set(d, forKey: "lastPlan") } else { send(plan: d) }
+        Task { @MainActor in
+            for i in 0..<60 {
+                try? "\(how) \(i * 5)s \(state) questions \(WatchLink.questions)".write(to: URL.documentsDirectory.appending(path: "link.txt"), atomically: true, encoding: .utf8)
+                try? await Task.sleep(for: .seconds(5))
+            }
+        }
     }
     /// For the check with two simulators.
     nonisolated(unsafe) static var trouble = "none"
+    nonisolated(unsafe) static var questions = 0
     var state: String {
         let s = WCSession.default
         return "activated \(s.activationState == .activated) paired \(s.isPaired) installed \(s.isWatchAppInstalled) reachable \(s.isReachable) trouble \(WatchLink.trouble)"
@@ -62,6 +69,9 @@ final class WatchLink: NSObject, WCSessionDelegate {
     func sessionReachabilityDidChange(_ s: WCSession) { Task { @MainActor in self.push(); LiveDesk.shared.near() } }
     /// The watch was opened and asks for the plan. This works also when the page is not loaded: the last plan is kept, with the days after it.
     func session(_ s: WCSession, didReceiveMessage m: [String: Any], replyHandler: @escaping ([String: Any]) -> Void) {
+        #if DEBUG
+        WatchLink.questions += 1
+        #endif
         guard m["want"] as? String == "plan", let d = UserDefaults.standard.data(forKey: "lastPlan") else { replyHandler([:]); return }
         replyHandler(["plan": d])
     }
