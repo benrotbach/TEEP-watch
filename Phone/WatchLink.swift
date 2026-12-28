@@ -17,6 +17,12 @@ final class WatchLink: NSObject, WCSessionDelegate {
         WCSession.default.activate()
     }
 
+    /// The app is in front again. A link that did not open is opened again: until now it was tried only once, when the app started.
+    @MainActor func wake() {
+        guard WCSession.isSupported() else { return }
+        if WCSession.default.activationState == .activated { push() } else { WCSession.default.activate() }
+    }
+
     /// Asks the watch, or tells it what was pressed. True when it answered; no workout = nil.
     @MainActor func ask(_ c: LiveCommand, _ answer: @escaping @MainActor (Bool, Live?) -> Void) {
         let s = WCSession.default

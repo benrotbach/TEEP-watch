@@ -38,8 +38,12 @@ final class PhoneLink: NSObject, WCSessionDelegate {
 
     /// Asks the iPhone for the plan. This also wakes TEEP there, so it does not have to be opened.
     func askPlan() {
+        guard WCSession.isSupported() else { return }
         let s = WCSession.default
-        guard s.activationState == .activated, s.isReachable else { return }
+        // a link that did not open is opened again, and then the plan is asked for
+        guard s.activationState == .activated else { s.activate(); return }
+        flush()
+        guard s.isReachable else { return }
         s.sendMessage(["want": "plan"], replyHandler: { [weak self] in self?.read($0) }, errorHandler: { _ in })
     }
     func sessionReachabilityDidChange(_ s: WCSession) { askPlan() }

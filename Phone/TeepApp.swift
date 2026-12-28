@@ -44,7 +44,7 @@ struct TeepApp: App {
             .sheet(isPresented: $strava.open) { StravaView().environmentObject(strava) }
             .environment(\.layoutDirection, .rightToLeft)
             .onChange(of: phase) { _, p in
-                if p == .active { page.refresh(); strava.flush() }
+                if p == .active { WatchLink.shared.wake(); page.refresh(); strava.flush() }
                 desk.look(p == .active)
             }
             #if DEBUG
