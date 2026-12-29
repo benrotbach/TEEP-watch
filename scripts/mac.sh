@@ -178,7 +178,7 @@ part() {
     sleep 20
     SIMCTL_CHILD_TEEP_LIVE=try xcrun simctl launch --terminate-running-process "$PHONE" com.teepapp.teep
     local said="" f="$(xcrun simctl get_app_container "$PHONE" com.teepapp.teep data)/Documents/live.txt"
-    for i in $(seq 90); do [ -f "$f" ] && break; sleep 3; done
+    for i in $(seq 400); do [ -f "$f" ] && break; sleep 3; done
     said=$(cat "$f" || true)
     xcrun simctl io "$PHONE" screenshot "$PWD/out"/live/talk-phone.png
     xcrun simctl io "$WATCH" screenshot "$PWD/out"/live/talk-watch.png

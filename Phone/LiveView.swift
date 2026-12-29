@@ -153,7 +153,7 @@ final class LiveDesk: ObservableObject {
     /// For the check with two simulators: when the watch shows its workout, one set is finished from here.
     /// A slow Mac answers late, so the check waits for the answer and not for a fixed time.
     private func until(_ done: () -> Bool) async {
-        for _ in 0..<60 where !done() { try? await Task.sleep(for: .milliseconds(500)) }
+        for _ in 0..<300 where !done() { try? await Task.sleep(for: .milliseconds(500)) }
     }
     func tryOut() async {
         for _ in 0..<200 where live == nil { try? await Task.sleep(for: .seconds(1)) }
