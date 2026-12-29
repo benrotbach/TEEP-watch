@@ -23,8 +23,12 @@ final class Strava: NSObject, ObservableObject {
         var day: String
         var state: State
         var note: String?
+        /// Strava's own words about it.
+        var said: String?
+        /// Strava did not want it. It stays on this iPhone, and goes again only when the person asks.
+        var refused: Bool?
     }
-    private struct Trouble: Error { var text: String; var forGood: Bool }
+    private struct Trouble: Error { var text: String; var forGood: Bool; var said: String? }
 
     @Published var open = false
     @Published private(set) var keys: Keys?
@@ -46,7 +50,10 @@ final class Strava: NSObject, ObservableObject {
         if screen.hasPrefix("strava") {
             if screen == "stravaon" {
                 keys = Keys(id: "0", secret: "", refresh: "x")
-                sent = [.init(id: "1", title: "פלג גוף עליון", day: "2026-01-04", state: .done), .init(id: "2", title: "רגליים", day: "2026-01-02", state: .failed, note: "אין חיבור לרשת")]
+                sent = [.init(id: "1", title: "פלג גוף עליון", day: "2026-01-04", state: .done),
+                        .init(id: "2", title: "רגליים", day: "2026-01-02", state: .failed, note: "סטרווה לא קיבלה את האימון", said: "400: Bad Request | Upload file invalid", refused: true),
+                        .init(id: "3", title: "רגליים", day: "2026-01-01", state: .failed, note: "סטרווה לא קיבלה את האימון")]
+                sample = ["2"]
             }
             return
         }
@@ -56,6 +63,9 @@ final class Strava: NSObject, ObservableObject {
     }
 
     var on: Bool { keys?.ready == true }
+    private var sample: Set<String>?
+    /// Workouts that are still on this iPhone, so they can be sent.
+    var held: Set<String> { sample ?? Set(queue.all.compactMap { (try? JSONDecoder().decode(WorkoutResult.self, from: $0))?.id }) }
 
     private func keep(_ k: Keys?) {
         keys = k
@@ -157,21 +167,26 @@ final class Strava: NSObject, ObservableObject {
     func take(_ r: WorkoutResult) {
         guard on, r.detail != nil, !sent.contains(where: { $0.id == r.id }), let d = try? JSONEncoder().encode(r) else { return }
         sent.insert(.init(id: r.id, title: StravaFile.title(r), day: r.day, state: .waiting), at: 0)
-        sent = Array(sent.prefix(30))
-        keepSent()
         queue.add(d)
+        let held = self.held
+        sent = sent.enumerated().filter { $0.offset < 30 || held.contains($0.element.id) }.map(\.element)
+        keepSent()
         flush()
     }
 
     private func keepSent() { UserDefaults.standard.set(try? JSONEncoder().encode(sent), forKey: "stravaSent") }
-    private func mark(_ id: String, _ s: Sent.State, _ note: String? = nil) {
+    private func mark(_ id: String, _ s: Sent.State, _ t: Trouble? = nil) {
         guard let i = sent.firstIndex(where: { $0.id == id }) else { return }
         sent[i].state = s
-        sent[i].note = note
+        sent[i].note = t?.text
+        sent[i].said = t?.said
+        // while it is on its way again it is still one that was refused, also if the app is closed in the middle
+        if s != .working { sent[i].refused = t?.forGood == true ? true : nil }
         keepSent()
     }
 
-    func flush() {
+    /// asked = the person pressed the button, so workouts that Strava refused go too.
+    func flush(asked: Bool = false) {
         guard on, !sending, !queue.all.isEmpty else { return }
         sending = true
         var task = UIBackgroundTaskIdentifier.invalid
@@ -183,6 +198,7 @@ final class Strava: NSObject, ObservableObject {
             }
             for d in queue.all {
                 guard let r = try? JSONDecoder().decode(WorkoutResult.self, from: d) else { queue.remove(d); continue }
+                guard StravaFile.goes(refused: sent.first { $0.id == r.id }?.refused == true, asked: asked) else { continue }
                 mark(r.id, .working)
                 do {
                     let key = try await access()
@@ -190,10 +206,10 @@ final class Strava: NSObject, ObservableObject {
                     queue.remove(d)
                     mark(r.id, .done)
                 } catch {
-                    let t = error as? Trouble
-                    mark(r.id, .failed, t?.text)
-                    // what Strava refused will be refused again. The rest waits for the next time
-                    if t?.forGood == true { queue.remove(d) } else { return }
+                    let t = error as? Trouble ?? Trouble(text: "השליחה נכשלה", forGood: false)
+                    mark(r.id, .failed, t)
+                    // a workout that Strava refused stays here and does not stop the others. With any other trouble the rest waits for the next time
+                    if !t.forGood { return }
                 }
             }
         }
@@ -216,12 +232,12 @@ final class Strava: NSObject, ObservableObject {
         q.setValue("multipart/form-data; boundary=\(line)", forHTTPHeaderField: "Content-Type")
         q.httpBody = body
         let (d, code) = try await load(q)
-        var u = try answer(d, code)
+        var u = try answer(d, code), raw = d
         // Strava works on the file for a few seconds. A workout it already has counts as sent
         for _ in 0..<8 {
             if let bad = u.error, !bad.isEmpty {
                 if bad.lowercased().contains("duplicate") { return }
-                throw Trouble(text: "סטרווה לא קיבלה את האימון", forGood: true)
+                throw Trouble(text: "סטרווה לא קיבלה את האימון", forGood: true, said: said(raw, code))
             }
             guard u.activity_id == nil, let id = u.id_str, id.allSatisfy(\.isNumber) else { return }
             try? await Task.sleep(for: .seconds(2))
@@ -230,6 +246,7 @@ final class Strava: NSObject, ObservableObject {
             // it is there already, so trouble on the way back does not send it twice
             guard let (d, code) = try? await load(again), code == 200, let n = try? JSONDecoder().decode(Upload.self, from: d) else { return }
             u = n
+            raw = d
         }
     }
 
@@ -237,17 +254,17 @@ final class Strava: NSObject, ObservableObject {
         let u = try? JSONDecoder().decode(Upload.self, from: d)
         if (200..<300).contains(code) { return u ?? Upload() }
         if code == 409 || u?.error?.lowercased().contains("duplicate") == true { return Upload() }
-        try refuse(code)
-        return Upload()
+        let why = said(d, code)
+        switch code {
+        case 401, 403: throw Trouble(text: "אין לסטרווה אישור. להתנתק ולהתחבר שוב", forGood: false, said: why)
+        case 429: throw Trouble(text: "יותר מדי שליחות. ננסה שוב אחר כך", forGood: false, said: why)
+        case 400..<500: throw Trouble(text: "סטרווה לא קיבלה את האימון", forGood: true, said: why)
+        default: throw Trouble(text: "סטרווה לא עונה כרגע", forGood: false, said: why)
+        }
     }
 
-    private func refuse(_ code: Int) throws {
-        switch code {
-        case 401, 403: throw Trouble(text: "אין לסטרווה אישור. להתנתק ולהתחבר שוב", forGood: false)
-        case 429: throw Trouble(text: "יותר מדי שליחות. ננסה שוב אחר כך", forGood: false)
-        case 400..<500: throw Trouble(text: "סטרווה לא קיבלה את האימון", forGood: true)
-        default: throw Trouble(text: "סטרווה לא עונה כרגע", forGood: false)
-        }
+    private func said(_ d: Data, _ code: Int) -> String {
+        StravaFile.said(d, code, hide: [keys?.access, keys?.refresh, keys?.secret].compactMap { $0 })
     }
 
     /// A run of the watch app has no map, so it goes as an activity that was typed in.
@@ -331,16 +348,25 @@ struct StravaView: View {
     }
 
     @ViewBuilder private var connected: some View {
+        let held = strava.held
         Label("מחובר. כל אימון מהשעון יעלה לבד", systemImage: "checkmark").font(.headline)
         if strava.sent.isEmpty { Text("עוד לא נשלח אימון. הבא שתסיים בשעון יופיע כאן.").foregroundStyle(LockCard.dim) }
         ForEach(strava.sent) { s in
             VStack(alignment: .leading, spacing: 2) {
                 Text(s.title).font(.headline)
                 Text(line(s)).foregroundStyle(LockCard.dim)
+                if s.state == .failed, let t = s.said {
+                    Text("התשובה של סטרווה:").font(.subheadline).foregroundStyle(LockCard.dim).padding(.top, 6)
+                    Text(t).font(.subheadline.monospaced()).textSelection(.enabled).multilineTextAlignment(.leading)
+                        .frame(maxWidth: .infinity, alignment: .leading).environment(\.layoutDirection, .leftToRight)
+                }
+                if s.state == .failed, !held.contains(s.id) {
+                    Text("האימון הזה כבר לא שמור באייפון, ולכן אי אפשר לשלוח אותו שוב.").font(.subheadline).foregroundStyle(LockCard.dim).padding(.top, 6)
+                }
             }
             .padding(12).frame(maxWidth: .infinity, alignment: .leading).overlay(Rectangle().strokeBorder(LockCard.dim.opacity(0.5), lineWidth: 1))
         }
-        if strava.sent.contains(where: { $0.state == .failed || $0.state == .waiting }) { Button { strava.flush() } label: { wide("לנסות לשלוח שוב") }.buttonStyle(.plain) }
+        if strava.sent.contains(where: { ($0.state == .failed || $0.state == .waiting) && held.contains($0.id) }) { Button { strava.flush(asked: true) } label: { wide("לנסות לשלוח שוב") }.buttonStyle(.plain) }
         Button { if sure { strava.disconnect(); sure = false } else { sure = true } } label: { wide(sure ? "ללחוץ שוב כדי להתנתק" : "להתנתק מסטרווה") }.buttonStyle(.plain)
     }
 

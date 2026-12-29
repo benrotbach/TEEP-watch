@@ -64,6 +64,26 @@ enum StravaFile {
         return rows.map { "\($0.0): \($0.1)" + ($0.2 > 1 ? ", \($0.2) סטים" : "") }.joined(separator: "\n")
     }
 
+    /// What Strava itself answered, in its own words: the number and every explanation in it. Short, on one line, and never with a key in it.
+    static func said(_ d: Data, _ code: Int, hide: [String] = []) -> String {
+        var parts: [String] = []
+        if let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any] {
+            for k in ["message", "error", "status"] { if let t = o[k] as? String, !t.isEmpty, !parts.contains(t) { parts.append(t) } }
+            for e in (o["errors"] as? [[String: Any]] ?? []).prefix(5) {
+                let t = ["resource", "field", "code"].compactMap { e[$0] as? String }.filter { !$0.isEmpty }.joined(separator: " ")
+                if !t.isEmpty { parts.append(t) }
+            }
+        }
+        var text = parts.joined(separator: " | ")
+        for h in hide where h.count > 5 { text = text.replacingOccurrences(of: h, with: "***") }
+        text = text.replacingOccurrences(of: "<[^>]*>", with: "", options: .regularExpression)
+        text = text.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+        return "\(code)" + (text.isEmpty ? "" : ": " + String(text.prefix(240)))
+    }
+
+    /// Does a workout that waits go out now? One that Strava refused goes only when the person asks.
+    static func goes(refused: Bool, asked: Bool) -> Bool { asked || !refused }
+
     /// The closest exercise that Strava has. A name that says nothing to it becomes a whole body exercise.
     static func kind(_ name: String) -> String {
         let n = name.lowercased()

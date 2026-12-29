@@ -382,6 +382,11 @@ for (n, k) in [("לחיצת חזה עם משקולות יד", "DUMBBELL_BENCH_PR
                ("כפיפת מרפקים עם מוט W", "STANDING_EZ_BAR_BICEPS_CURL"), ("דדליפט רומני עם מוט", "BARBELL_ROMANIAN_DEADLIFT"), ("סקוואט במכונת סמית", "SMITH_MACHINE_SQUAT"), ("שכיבות סמיכה", "PUSH_UP_GENERIC"), ("פרפר הפוך במכונה", "LATERAL_RAISE_GENERIC"), ("משהו אחר", "TOTAL_BODY_GENERIC")] {
     check(StravaFile.kind(n) == k, "Strava: \(n)")
 }
+let no = Data(#"{"message":"Bad Request","errors":[{"resource":"Upload","field":"file","code":"invalid"}]}"#.utf8)
+check(StravaFile.said(no, 400) == "400: Bad Request | Upload file invalid", "why Strava refused, in its own words")
+check(StravaFile.said(Data(#"{"id_str":"1","status":"There was an error processing your activity.","error":"bad <a href='/x'>set</a>\n secret99"}"#.utf8), 201, hide: ["secret99"]) == "201: bad set *** | There was an error processing your activity.", "with no links and no keys in it")
+check(StravaFile.said(Data("<html>".utf8), 413) == "413" && StravaFile.said(Data(("{\"message\":\"" + String(repeating: "a", count: 900) + "\"}").utf8), 400).count == 245, "an answer with no words, and a very long one")
+check(StravaFile.goes(refused: false, asked: false) && !StravaFile.goes(refused: true, asked: false) && StravaFile.goes(refused: true, asked: true), "a refused workout is sent again only when asked")
 
 // The morning
 func night(_ a: Double, _ b: Double) -> DateInterval { DateInterval(start: at(a * 3600), end: at(b * 3600)) }
