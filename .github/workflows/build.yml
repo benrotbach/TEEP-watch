@@ -26,7 +26,7 @@ jobs:
       - name: Rules of the workout
         run: |
           mkdir -p build
-          swiftc Shared/Messages.swift Shared/Live.swift Shared/Today.swift Shared/Morning.swift Shared/Runs.swift Shared/StravaFile.swift Sources/Session.swift Sources/RunSession.swift Tests/main.swift -o build/rules
+          swiftc Shared/Messages.swift Shared/Live.swift Shared/Today.swift Shared/Morning.swift Shared/Runs.swift Shared/StravaFile.swift Shared/Reps.swift Sources/Session.swift Sources/RunSession.swift Tests/main.swift -o build/rules
           build/rules
   mac:
     if: github.event_name == 'workflow_dispatch' # a Mac only by hand

@@ -493,6 +493,9 @@ struct RestView: View {
                     Bar(share: s.restShare(now: t.date))
                 }
             }
+            if let c = store.counted {
+                Text(c.reps.map { "ספרתי \($0) חזרות" } ?? "לא הצלחתי לספור").font(.system(size: 13)).foregroundStyle(Color.dim).lineLimit(1).accessibilityIdentifier("counted")
+            }
             PulseLine()
             if s.asking != nil {
                 EffortRow().frame(maxHeight: .infinity)

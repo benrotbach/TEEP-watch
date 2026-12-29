@@ -7,7 +7,7 @@ import WidgetKit
 final class Store: ObservableObject {
     static let shared = Store()
 
-    @Published var session: Session { didSet { save(); report(); tellPhone() } }
+    @Published var session: Session { didSet { save(); report(); tellPhone(); followReps(oldValue) } }
     /// The run of today, when today is a run.
     @Published private(set) var run: RunSession?
     private var clock: Task<Void, Never>?
@@ -31,6 +31,13 @@ final class Store: ObservableObject {
     private let link = PhoneLink()
     /// The summary was closed. Kept, so that it does not come back when the app is opened again the same day.
     @Published var saved = false { didSet { if keep { UserDefaults.standard.set(saved, forKey: "saved") }; tellPhone() } }
+    // The trial of counting repetitions
+    private let motion = Motion()
+    /// The set whose movement is read now.
+    private var moving = ""
+    struct Counted: Equatable { var reps: Int? }
+    /// What the watch counted in the last set. It is only shown: the log is what the person says.
+    @Published private(set) var counted: Counted?
     private let key = "session"
     private let keep: Bool
     let meter: Meter
@@ -44,6 +51,7 @@ final class Store: ObservableObject {
             session = Store.staged(screen, now: now)
             run = Store.stagedRun(screen, now: now)
             if ["start", "other", "otherplan", "otherflow", "add", "addlist", "set", "hold", "rest"].contains(screen) { last = Store.samplePlan(now) }
+            if screen.hasPrefix("counted") { counted = Counted(reps: screen == "countednone" ? nil : 9) }
             // For the test of the talk with the iPhone: an invented workout, a real link.
             if env["TEEP_LINK"] != nil { startLink() }
             return
@@ -69,6 +77,7 @@ final class Store: ObservableObject {
         startLink()
         if let r = run, r.begun { if !r.finished { measure(); tickOn() } }
         else if session.begun && !session.finished { measure() }
+        followReps(session)
     }
 
     private func startLink() {
@@ -107,6 +116,36 @@ final class Store: ObservableObject {
         }
         watchedUntil = Date().addingTimeInterval(25)
         return live
+    }
+
+    // MARK: the trial of counting repetitions
+
+    /// Reads the wrist from the moment that a set is on the screen until it is logged. Never in a rest, a warm-up, a hold or a run.
+    private func followReps(_ old: Session) {
+        guard keep else { return }
+        let s = session
+        if s.id != old.id || s.logs.count != old.logs.count { counted = nil }
+        if s.id == old.id, s.logs.count == old.logs.count + 1, let l = s.logs.last, l.t != 1, !moving.isEmpty { countReps(l, s) }
+        let on = run == nil && s.begun && !s.finished && s.restUntil == nil && s.exercise?.timed == false && !s.warming
+        let word = on ? "\(s.id) \(s.step)" : ""
+        guard word != moving else { return }
+        moving = word
+        if on { motion.start() } else { motion.stop() }
+    }
+
+    private func countReps(_ l: SetLog, _ s: Session) {
+        guard let m = motion.take() else { return }
+        let id = s.id, sets = s.logs.count
+        Task { [weak self] in
+            let found = await Task.detached(priority: .utility) { () -> RepCount.Found in
+                let f = RepCount.count(g: m.g, a: m.a)
+                RepBox.save(RepTry(id: id, at: Int(l.at.timeIntervalSince1970), n: l.name, w: l.weight, r: l.reps, c: f.reps, sure: f.sure, d: RepTry.pack(g: m.g, a: m.a)))
+                return f
+            }.value
+            guard let self else { return }
+            self.link.sendMoves()
+            if self.session.id == id, self.session.logs.count == sets { self.counted = Counted(reps: found.reps) }
+        }
     }
 
     private func save() {
@@ -508,11 +547,11 @@ final class Store: ObservableObject {
         func sets(_ n: Int) { for _ in 0..<n { s.finishSet(now: now); s.endRest() } }
         switch screen {
         case "set", "menu", "pick", "add", "addlist": sets(1)
-        case "rest":
+        case "rest", "counted", "countednone":
             sets(1)
             s.finishSet(now: now)
             s.restUntil = now.addingTimeInterval(68)
-        case "next":
+        case "next", "countedask":
             sets(2)
             s.finishSet(now: now)
             s.restUntil = now.addingTimeInterval(68)

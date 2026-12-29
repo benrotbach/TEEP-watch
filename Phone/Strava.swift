@@ -351,6 +351,7 @@ struct StravaView: View {
                     Button { dismiss() } label: { Image(systemName: "xmark").font(.headline).frame(width: 44, height: 44).contentShape(Rectangle()) }.accessibilityLabel("לסגור")
                 }
                 if strava.on { connected } else { setup }
+                RepsCard()
                 if let p = strava.problem { Text(p).font(.headline).padding(12).frame(maxWidth: .infinity, alignment: .leading).overlay(Rectangle().strokeBorder(LockCard.lime, lineWidth: 2)) }
             }
             .padding(20)

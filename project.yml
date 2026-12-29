@@ -57,6 +57,7 @@ targets:
         WKBackgroundModes: [workout-processing]
         NSHealthShareUsageDescription: "כדי להראות דופק, קלוריות ומרחק בזמן האימון, ולמלא באייפון את בדיקת הבוקר (דופק במנוחה ושינה). הנתונים נשארים אצלך."
         NSHealthUpdateUsageDescription: "כדי לשמור את האימון באפליקציית הבריאות שלך."
+        NSMotionUsageDescription: "כדי לספור חזרות לפי תנועת היד בזמן סט."
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.teepapp.teep.watchkitapp

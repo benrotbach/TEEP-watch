@@ -114,7 +114,7 @@ part() {
     boot "$WATCH"
     xcrun simctl install "$WATCH" build/dd/Build/Products/Debug-watchsimulator/TeepWatch.app
     mkdir -p out/shots
-    for s in ${SHOTS:-start other otherplan set warm warmrest super1 super2 superrest superpick holdset hold add addlist pick menu rest next ask done none choose runstart runwork runfast runslow runhigh runrest runeasy rundone face}; do
+    for s in ${SHOTS:-start other otherplan set warm warmrest super1 super2 superrest superpick holdset hold add addlist pick menu rest counted countednone countedask next ask done none choose runstart runwork runfast runslow runhigh runrest runeasy rundone face}; do
       SIMCTL_CHILD_TEEP_SCREEN=$s xcrun simctl launch --terminate-running-process "$WATCH" com.teepapp.teep.watchkitapp
       if [ "$s" = start ]; then sleep 15; else sleep 4; fi
       xcrun simctl io "$WATCH" screenshot "$PWD/out"/shots/$s.png

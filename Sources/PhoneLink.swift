@@ -26,6 +26,15 @@ final class PhoneLink: NSObject, WCSessionDelegate {
         flush()
     }
 
+    /// The sets of the trial wait as files on the watch until the iPhone has them.
+    func sendMoves() {
+        guard WCSession.isSupported() else { return }
+        let s = WCSession.default
+        guard s.activationState == .activated else { return }
+        let onTheWay = Set(s.outstandingFileTransfers.map(\.file.fileURL.lastPathComponent))
+        for f in RepBox.files where !onTheWay.contains(f.lastPathComponent) { s.transferFile(f, metadata: ["reps": 1]) }
+    }
+
     /// The workout as it is now. Nothing is kept when the iPhone cannot be reached.
     /// A message also wakes TEEP on the iPhone when it is in the background.
     @discardableResult func show(_ l: Live?) -> Bool {
@@ -86,6 +95,7 @@ final class PhoneLink: NSObject, WCSessionDelegate {
         guard s.activationState == .activated else { return }
         let onTheWay = s.outstandingUserInfoTransfers.compactMap { $0.userInfo["workout"] as? Data }
         for d in out.all where !onTheWay.contains(d) { s.transferUserInfo(["workout": d]) }
+        sendMoves()
     }
 
     private func read(_ context: [String: Any]) {
@@ -101,6 +111,9 @@ final class PhoneLink: NSObject, WCSessionDelegate {
         askPlan()
     }
     func session(_ s: WCSession, didReceiveApplicationContext context: [String: Any]) { read(context) }
+    func session(_ s: WCSession, didFinish t: WCSessionFileTransfer, error: Error?) {
+        if error == nil { try? FileManager.default.removeItem(at: RepBox.folder.appending(path: t.file.fileURL.lastPathComponent)) }
+    }
     func session(_ s: WCSession, didFinish t: WCSessionUserInfoTransfer, error: Error?) {
         if error == nil, let d = t.userInfo["workout"] as? Data { out.remove(d) }
     }

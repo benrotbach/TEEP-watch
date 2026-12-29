@@ -105,6 +105,10 @@ final class WatchLink: NSObject, WCSessionDelegate {
     func sessionWatchStateDidChange(_ s: WCSession) { Task { @MainActor in self.push() } }
     func sessionDidBecomeInactive(_ s: WCSession) {}
     func sessionDidDeactivate(_ s: WCSession) { s.activate() }
+    /// A set of the trial of counting repetitions. The system deletes the file right after this, so it is read here.
+    func session(_ s: WCSession, didReceive file: WCSessionFile) {
+        if let t = RepBox.read(file.fileURL) { RepBox.save(t) }
+    }
     func session(_ s: WCSession, didReceiveUserInfo info: [String: Any]) {
         guard let d = info["workout"] as? Data, d.count < 100_000, var r = try? JSONDecoder().decode(WorkoutResult.self, from: d) else { return }
         let whole = r

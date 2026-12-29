@@ -397,5 +397,67 @@ func night(_ a: Double, _ b: Double) -> DateInterval { DateInterval(start: at(a 
 check(Morning.union([night(0, 3), night(2, 5), night(6, 7), night(6.2, 6.5)]) == 6 * 3600, "the same minute from two sources counts once")
 check([1.0, 5.4, 5.5, 6.4, 6.5, 6.92, 9].map { Morning.quality($0 * 3600) } == [nil, "bad", "ok", "ok", "good", "good", "good"], "the night by its length")
 check(Morning(day: "d", rhr: nil, asleep: 0) == nil && Morning(day: "d", rhr: 300, asleep: 0) == nil && Morning(day: "d", rhr: 51.6, asleep: 0)?.rhr == 52, "only numbers that make sense")
+// Counting repetitions, on invented movements: taking the weight, a wait, the set, getting tired, putting it down
+struct Dice: RandomNumberGenerator {
+    var x: UInt64
+    mutating func next() -> UInt64 { x &+= 0x9E3779B97F4A7C15; var z = x; z = (z ^ (z >> 30)) &* 0xBF58476D1CE4E5B9; z = (z ^ (z >> 27)) &* 0x94D049BB133111EB; return z ^ (z >> 31) }
+}
+func movement(_ seed: Int, reps: Int, turn: Double, way: Double, pace: Double) -> (g: [[Double]], a: [[Double]]) {
+    var d = Dice(x: UInt64(seed)), angle: [Double] = [], place: [Double] = [], th = Double.random(in: -1...1, using: &d)
+    let hz = RepCount.hz
+    func u(_ a: Double, _ b: Double) -> Double { Double.random(in: a...b, using: &d) }
+    func wander(_ s: Double) {
+        var to = th, left = 0
+        for _ in 0..<Int(s * hz) {
+            if left == 0 { to = u(-1.3, 1.3); left = Int(u(12, 40)) }
+            left -= 1; th += (to - th) * 0.12; angle.append(th); place.append(0)
+        }
+    }
+    func stay(_ s: Double, _ q: Double) { for _ in 0..<Int(s * hz) { angle.append(turn * q); place.append(way * q) } }
+    wander(4)
+    for i in 0..<20 { angle.append(th * (1 - Double(i) / 20)); place.append(0) }
+    stay(u(0.3, 2.5), 0)
+    for r in 0..<reps {
+        let slow = 1 + 0.7 * pow(Double(r) / Double(max(1, reps - 1)), 3), t = pace * slow * u(0.88, 1.12), size = u(0.88, 1.08)
+        let up = Int(t * 0.42 * hz), down = Int(t * 0.58 * hz)
+        for i in 0..<up { let q = size * (1 - cos(.pi * Double(i) / Double(up))) / 2; angle.append(turn * q); place.append(way * q) }
+        stay(u(0, 0.3), size)
+        for i in 0..<down { let q = size * (1 + cos(.pi * Double(i) / Double(down))) / 2; angle.append(turn * q); place.append(way * q) }
+        stay(u(0, 0.3 + 1.5 * (slow - 1)), 0)
+    }
+    th = 0
+    wander(2)
+    let s = RepCount.smooth(place, 5), tilt = u(0, 0.6), n = angle.count
+    var g = [[Double]](repeating: [], count: 3), a = g
+    for i in 0..<n {
+        let push = (s[min(n - 1, i + 1)] - 2 * s[i] + s[max(0, i - 1)]) * hz * hz / 9.81, t = angle[i] + tilt
+        for (k, v) in [cos(t), sin(t) * 0.9, sin(t) * 0.43].enumerated() { g[k].append(v + u(-0.01, 0.01)); a[k].append(push * v + u(-0.03, 0.03)) }
+    }
+    return (g, a)
+}
+for (name, turn, way, pace, right, near) in [("curl", 2.2, 0.35, 2.6, 0.9, 0.98), ("press", 0.7, 0.45, 2.4, 0.4, 0.88), ("raise", 1.3, 0.6, 2.4, 0.45, 0.9), ("pulldown", 0.5, 0.5, 2.8, 0.4, 0.88), ("squat", 0.15, 0.5, 2.8, 0.45, 0.85)] {
+    var same = 0, one = 0
+    for i in 0..<60 {
+        let n = 5 + i % 11, m = movement(i + 1, reps: n, turn: turn, way: way, pace: pace), c = RepCount.count(g: m.g, a: m.a).reps ?? -9
+        if c == n { same += 1 }
+        if abs(c - n) <= 1 { one += 1 }
+    }
+    print("     \(name): right \(same * 100 / 60)%, at most one off \(one * 100 / 60)%")
+    check(Double(same) >= right * 60 && Double(one) >= near * 60, "repetitions are counted: \(name)")
+}
+var dice = Dice(x: 5)
+let still = (0..<3).map { _ in (0..<1500).map { _ in Double.random(in: -0.02...0.02, using: &dice) } }
+check(RepCount.count(g: still, a: still).reps == nil && RepCount.count(g: [[], [], []], a: [[], [], []]).reps == nil && RepCount.count(g: [], a: []).reps == nil, "a hand that rests, or nothing at all, is not counted")
+let curl = movement(3, reps: 10, turn: 2.2, way: 0.35, pace: 2.6)
+let tried = RepTry(id: "x", at: 1_800_000_000, n: "חתירה", w: 40, r: 10, c: 10, sure: 0.8, d: RepTry.pack(g: curl.g, a: curl.a))
+let back = RepBox.read(try JSONEncoder().encode(tried))
+check(back == tried && back!.moves.g[0].count == curl.g[0].count && zip(back!.moves.a[2], curl.a[2]).allSatisfy { abs($0 - $1) < 0.001 }, "the movement of a set is kept and read again")
+check(RepCount.count(g: back!.moves.g, a: back!.moves.a).reps == RepCount.count(g: curl.g, a: curl.a).reps, "and it is counted the same later")
+check(RepBox.read(Data("{}".utf8)) == nil && RepBox.read(Data(count: 500_000)) == nil, "a file that is not one of ours is left out")
+let clock0 = Date()
+let long = movement(9, reps: 40, turn: 0.7, way: 0.45, pace: 2.6)
+_ = RepCount.count(g: long.g, a: long.a)
+print("     two minutes are counted in \(Int(Date().timeIntervalSince(clock0) * 1000)) ms, \(RepTry.pack(g: long.g, a: long.a).count / 1000) KB")
+
 print(failed == 0 ? "ALL PASSED" : "\(failed) FAILED")
 exit(failed == 0 ? 0 : 1)
