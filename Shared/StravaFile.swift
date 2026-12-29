@@ -6,6 +6,7 @@ enum StravaFile {
         struct Maker: Codable, Equatable { var name: String }
         struct Streams: Codable, Equatable {
             var time: [Int]
+            var active: [Bool]
             var heartrate: [Int]
         }
         struct One: Codable, Equatable {
@@ -18,23 +19,43 @@ enum StravaFile {
         var start_time: String
         var utc_offset: Int
         var elapsed_time: Int
+        var active_time: Int?
         var total_calories: Int?
         var creator = Maker(name: "TEEP")
         var streams: Streams?
         var sets: [One]
     }
 
-    static func make(_ r: WorkoutResult, zone: TimeZone = .current) -> File? {
+    /// Strava sometimes refuses a file and does not say what is wrong in it. Then the workout goes in a simpler way, one after the other.
+    enum Way: Int, CaseIterable {
+        /// Everything, with the pulse.
+        case whole
+        /// The same exercises and sets, with only the fields that Strava must have.
+        case bare
+        /// An activity that was typed in. The exercises are in its description.
+        case typed
+
+        /// What the person is told when it went this way.
+        var note: String? {
+            switch self {
+            case .whole: return nil
+            case .bare: return "בלי הדופק, כי סטרווה לא קיבלה את הקובץ המלא"
+            case .typed: return "כפעילות רגילה, והתרגילים כתובים בתיאור"
+            }
+        }
+    }
+
+    static func make(_ r: WorkoutResult, zone: TimeZone = .current, bare: Bool = false) -> File? {
         guard !r.sets.isEmpty, let d = r.detail, d.secs > 0 else { return nil }
         let start = Date(timeIntervalSince1970: d.start.rounded())
         var streams: File.Streams?
-        if let at = d.at, let hr = d.hr, at.count == hr.count {
+        if !bare, let at = d.at, let hr = d.hr, at.count == hr.count {
             var time: [Int] = [], beats: [Int] = []
             for (t, b) in zip(at, hr) where t >= 0 && t <= d.secs && t > (time.last ?? -1) && (30...250).contains(b) { time.append(t); beats.append(b) }
-            if time.count > 1 { streams = .init(time: time, heartrate: beats) }
+            if time.count > 1 { streams = .init(time: time, active: time.map { _ in true }, heartrate: beats) }
         }
-        return File(start_time: local(start, zone, "yyyy-MM-dd'T'HH:mm:ssXXXXX"), utc_offset: zone.secondsFromGMT(for: start), elapsed_time: d.secs,
-                    total_calories: d.cal.flatMap { $0 > 0 ? $0 : nil }, streams: streams,
+        return File(start_time: local(start, TimeZone(secondsFromGMT: 0)!, "yyyy-MM-dd'T'HH:mm:ss'Z'"), utc_offset: zone.secondsFromGMT(for: start), elapsed_time: d.secs, active_time: bare ? nil : d.secs,
+                    total_calories: bare ? nil : d.cal.flatMap { $0 > 0 ? $0 : nil }, streams: streams,
                     sets: r.sets.map { s in
                         .init(exercise_type: kind(s.n), repetitions: s.t == 1 ? nil : s.r, weight: s.w > 0 ? s.w : nil, duration: s.t == 1 ? s.r : nil)
                     })

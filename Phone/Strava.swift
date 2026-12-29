@@ -50,7 +50,7 @@ final class Strava: NSObject, ObservableObject {
         if screen.hasPrefix("strava") {
             if screen == "stravaon" {
                 keys = Keys(id: "0", secret: "", refresh: "x")
-                sent = [.init(id: "1", title: "פלג גוף עליון", day: "2026-01-04", state: .done),
+                sent = [.init(id: "1", title: "פלג גוף עליון", day: "2026-01-04", state: .done, note: StravaFile.Way.bare.note),
                         .init(id: "2", title: "רגליים", day: "2026-01-02", state: .failed, note: "סטרווה לא קיבלה את האימון", said: "400: Bad Request | Upload file invalid", refused: true),
                         .init(id: "3", title: "רגליים", day: "2026-01-01", state: .failed, note: "סטרווה לא קיבלה את האימון")]
                 sample = ["2"]
@@ -202,9 +202,10 @@ final class Strava: NSObject, ObservableObject {
                 mark(r.id, .working)
                 do {
                     let key = try await access()
-                    if r.run != nil { try await run(r, key) } else { try await sets(r, key) }
+                    var note: String?
+                    if r.run != nil { try await run(r, key) } else { note = try await sets(r, key).note }
                     queue.remove(d)
-                    mark(r.id, .done)
+                    mark(r.id, .done, note.map { Trouble(text: $0, forGood: false) })
                 } catch {
                     let t = error as? Trouble ?? Trouble(text: "השליחה נכשלה", forGood: false)
                     mark(r.id, .failed, t)
@@ -217,15 +218,35 @@ final class Strava: NSObject, ObservableObject {
 
     private struct Upload: Decodable { var id_str: String?; var status: String?; var error: String?; var activity_id: Int? }
 
-    private func sets(_ r: WorkoutResult, _ key: String) async throws {
+    /// Tries the whole file, then a simpler one, then an activity that is typed in. Goes on only when Strava said a clear no. Returns the way that worked.
+    private func sets(_ r: WorkoutResult, _ key: String) async throws -> StravaFile.Way {
+        var first: Trouble?
+        for way in StravaFile.Way.allCases {
+            do {
+                if way == .typed { try await typed(r, key) } else { try await upload(r, key, way) }
+                return way
+            } catch let t as Trouble where t.forGood {
+                if way == .typed {
+                    let all = [first?.said, t.said].compactMap { $0 }.joined(separator: " / ")
+                    throw Trouble(text: t.text, forGood: true, said: all.isEmpty ? nil : all)
+                }
+                first = first ?? t
+            }
+        }
+        return .typed
+    }
+
+    private func upload(_ r: WorkoutResult, _ key: String, _ way: StravaFile.Way) async throws {
         let e = JSONEncoder()
-        guard let f = StravaFile.make(r), let file = try? e.encode(f) else { throw Trouble(text: "אין מה לשלוח", forGood: true) }
+        // each file has a name of its own, and the same one every time, so Strava can tell a workout that it already has
+        let name = "teep-\(r.id)" + (way == .bare ? "-b" : "")
+        guard let f = StravaFile.make(r, bare: way == .bare), let file = try? e.encode(f) else { throw Trouble(text: "אין מה לשלוח", forGood: true) }
         let line = "teep-\(UUID().uuidString)"
         var body = Data()
-        for (n, v) in [("data_type", "json"), ("sport_type", "WeightTraining"), ("name", StravaFile.title(r)), ("description", StravaFile.words(r)), ("trainer", "0"), ("external_id", "teep-\(r.id)")] {
+        for (n, v) in [("data_type", "json"), ("sport_type", "WeightTraining"), ("name", StravaFile.title(r)), ("description", StravaFile.words(r)), ("trainer", "0"), ("external_id", name)] {
             body += Data("--\(line)\r\nContent-Disposition: form-data; name=\"\(n)\"\r\n\r\n\(v)\r\n".utf8)
         }
-        body += Data("--\(line)\r\nContent-Disposition: form-data; name=\"file\"; filename=\"teep-\(r.id).json\"\r\nContent-Type: application/json\r\n\r\n".utf8) + file + Data("\r\n--\(line)--\r\n".utf8)
+        body += Data("--\(line)\r\nContent-Disposition: form-data; name=\"file\"; filename=\"\(name).json\"\r\nContent-Type: application/json\r\n\r\n".utf8) + file + Data("\r\n--\(line)--\r\n".utf8)
         var q = URLRequest(url: URL(string: api + "/uploads")!)
         q.httpMethod = "POST"
         q.setValue("Bearer " + key, forHTTPHeaderField: "Authorization")
@@ -270,12 +291,21 @@ final class Strava: NSObject, ObservableObject {
     /// A run of the watch app has no map, so it goes as an activity that was typed in.
     private func run(_ r: WorkoutResult, _ key: String) async throws {
         guard let x = r.run, let at = r.detail?.start else { throw Trouble(text: "אין מה לשלוח", forGood: true) }
+        try await create(r, key, at: at, ["sport_type": "Run", "elapsed_time": String(Int(x.t.rounded())), "distance": String(Int(x.m.rounded()))])
+    }
+
+    private func typed(_ r: WorkoutResult, _ key: String) async throws {
+        guard let d = r.detail, d.secs > 0 else { throw Trouble(text: "אין מה לשלוח", forGood: true) }
+        try await create(r, key, at: d.start, ["sport_type": "WeightTraining", "elapsed_time": String(d.secs)])
+    }
+
+    private func create(_ r: WorkoutResult, _ key: String, at: Double, _ more: [String: String]) async throws {
         var q = URLRequest(url: URL(string: api + "/activities")!)
         q.httpMethod = "POST"
         q.setValue("Bearer " + key, forHTTPHeaderField: "Authorization")
         q.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
-        q.httpBody = Strava.form(["name": StravaFile.title(r), "sport_type": "Run", "start_date_local": StravaFile.local(Date(timeIntervalSince1970: at), .current, "yyyy-MM-dd'T'HH:mm:ss"),
-                                  "elapsed_time": String(Int(x.t.rounded())), "distance": String(Int(x.m.rounded())), "description": StravaFile.words(r)])
+        q.httpBody = Strava.form(more.merging(["name": StravaFile.title(r), "description": StravaFile.words(r),
+                                               "start_date_local": StravaFile.local(Date(timeIntervalSince1970: at), .current, "yyyy-MM-dd'T'HH:mm:ss")]) { a, _ in a })
         let (d, code) = try await load(q)
         _ = try answer(d, code)
     }
@@ -373,7 +403,7 @@ struct StravaView: View {
     private func line(_ s: Strava.Sent) -> String {
         let p = s.day.split(separator: "-").compactMap { Int($0) }, day = p.count == 3 ? "\(p[2]).\(p[1])" : s.day
         switch s.state {
-        case .done: return "\(day) · נשלח ✓"
+        case .done: return "\(day) · נשלח ✓" + (s.note.map { ", \($0)" } ?? "")
         case .waiting: return "\(day) · מחכה לשליחה"
         case .working: return "\(day) · נשלח עכשיו"
         case .failed: return "\(day) · לא נשלח" + (s.note.map { ": \($0)" } ?? "")
