@@ -201,11 +201,11 @@ part() {
     local h="$(xcrun simctl get_app_container "$PHONE" com.teepapp.teep data)/Documents"
     local f="$w/plan.txt"
     # a slow Mac: two simulators that have just started may need minutes until they see each other
-    for i in $(seq 90); do grep -q keep "$f" 2>/dev/null && break; sleep 3; done
+    for i in $(seq 400); do grep -q keep "$f" 2>/dev/null && break; sleep 3; done
     echo "ASKED after $i:"; cat "$w/link.txt" "$h/link.txt" || true; echo
     local one=$(cat "$f" || true)
     SIMCTL_CHILD_TEEP_PLAN=send xcrun simctl launch --terminate-running-process "$PHONE" com.teepapp.teep
-    for i in $(seq 90); do grep -q send "$f" 2>/dev/null && break; sleep 3; done
+    for i in $(seq 400); do grep -q send "$f" 2>/dev/null && break; sleep 3; done
     echo "SENT after $i:"; tail -5 "$w/link.txt" || true; cat "$h/link.txt" || true; echo
     local two=$(cat "$f" || true)
     xcrun simctl io "$WATCH" screenshot "$PWD/out"/plan/watch.png

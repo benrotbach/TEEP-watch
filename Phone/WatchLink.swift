@@ -47,8 +47,11 @@ final class WatchLink: NSObject, WCSessionDelegate {
         guard let d = try? JSONEncoder().encode(p) else { return }
         if how == "keep" { UserDefaults.standard.set(d, forKey: "lastPlan") } else { send(plan: d) }
         Task { @MainActor in
-            for i in 0..<60 {
-                try? "\(how) \(i * 5)s \(state) questions \(WatchLink.questions)".write(to: URL.documentsDirectory.appending(path: "link.txt"), atomically: true, encoding: .utf8)
+            var all = "", before = ""
+            for i in 0..<400 {
+                let line = "\(state) questions \(WatchLink.questions) opening \(WatchLink.opening)"
+                if line != before { all += "\(how) \(i * 5)s \(line)\n"; before = line }
+                try? all.write(to: URL.documentsDirectory.appending(path: "link.txt"), atomically: true, encoding: .utf8)
                 try? await Task.sleep(for: .seconds(5))
             }
         }
@@ -56,6 +59,7 @@ final class WatchLink: NSObject, WCSessionDelegate {
     /// For the check with two simulators.
     nonisolated(unsafe) static var trouble = "none"
     nonisolated(unsafe) static var questions = 0
+    nonisolated(unsafe) static var opening = "no answer"
     var state: String {
         let s = WCSession.default
         return "activated \(s.activationState == .activated) paired \(s.isPaired) installed \(s.isWatchAppInstalled) reachable \(s.isReachable) trouble \(WatchLink.trouble)"
@@ -93,6 +97,9 @@ final class WatchLink: NSObject, WCSessionDelegate {
     }
 
     func session(_ s: WCSession, activationDidCompleteWith state: WCSessionActivationState, error: Error?) {
+        #if DEBUG
+        WatchLink.opening = "\(state.rawValue) \(error.map { "\($0)" } ?? "")"
+        #endif
         Task { @MainActor in self.push(); LiveDesk.shared.near() }
     }
     func sessionWatchStateDidChange(_ s: WCSession) { Task { @MainActor in self.push() } }
