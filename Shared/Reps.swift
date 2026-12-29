@@ -155,7 +155,7 @@ struct RepTry: Codable, Equatable {
 
 /// The sets of the trial, one small file each. The same on the watch, until they reach the iPhone, and on the iPhone, until the person deletes them.
 enum RepBox {
-    static let folder = URL.applicationSupportDirectory.appending(path: "reps")
+    static let folder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("reps")
     static let most = 300
     static var files: [URL] {
         ((try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []).filter { $0.pathExtension == "json" }.sorted { $0.lastPathComponent < $1.lastPathComponent }
@@ -163,7 +163,7 @@ enum RepBox {
     static func save(_ t: RepTry) {
         guard let d = try? JSONEncoder().encode(t) else { return }
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        try? d.write(to: folder.appending(path: "\(t.at).json"), options: .atomic)
+        try? d.write(to: folder.appendingPathComponent("\(t.at).json"), options: .atomic)
         for old in files.dropLast(most) { try? FileManager.default.removeItem(at: old) }
     }
     static func read(_ u: URL) -> RepTry? { (try? Data(contentsOf: u)).flatMap(read) }
