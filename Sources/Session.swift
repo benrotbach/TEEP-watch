@@ -9,6 +9,8 @@ struct SetLog: Codable, Equatable {
     var reps: Int
     var at: Date
     var t: Int? = nil
+    /// The usual exercise, when this one took its place for today.
+    var f: String? = nil
 }
 
 /// One workout: what is planned, what was done and where we are. No screen code, so it is tested on its own.
@@ -44,6 +46,9 @@ struct Session: Codable, Equatable {
     /// Since when the exercise is held. A few seconds ahead at first, to get into place.
     var holdFrom: Date?
     var title: String?
+    /// The exercises on other equipment, by the usual name, and how many times one was changed.
+    var eq: [String: [DayPlan.Item]]?
+    var swaps: Int?
     static let ready: TimeInterval = 5
     static let warmRest: TimeInterval = 45
 
@@ -58,13 +63,15 @@ struct Session: Codable, Equatable {
     init(_ p: DayPlan, started: Date) {
         self.init(items: p.ex, day: p.day, rest: p.rest, started: started)
         title = p.title
+        eq = p.eq
     }
 
     /// A workout that was chosen from the list.
-    init(_ o: DayPlan.Other, day: String, rest: TimeInterval, started: Date) {
+    init(_ o: DayPlan.Other, day: String, rest: TimeInterval, started: Date, eq: [String: [DayPlan.Item]]? = nil) {
         self.init(items: o.ex, day: day, rest: rest, started: started)
         extra = o.id
         title = o.title
+        self.eq = eq
     }
 
     private init(items: [DayPlan.Item], day: String, rest: TimeInterval, started: Date) {
@@ -81,7 +88,7 @@ struct Session: Codable, Equatable {
         var names: [String] = []
         for l in logs where !names.contains(l.name) { names.append(l.name) }
         let sets = names.flatMap { n in logs.filter { $0.name == n } }
-        return WorkoutResult(id: id, day: day, sets: sets.map { .init(n: $0.name, w: $0.weight, r: $0.reps, t: $0.t ?? 0) }, eff: effort.mapValues(\.rawValue), extra: extra)
+        return WorkoutResult(id: id, day: day, sets: sets.map { .init(n: $0.name, w: $0.weight, r: $0.reps, t: $0.t ?? 0, f: $0.f) }, eff: effort.mapValues(\.rawValue), extra: extra)
     }
 
     var finished: Bool { index >= plan.count }
@@ -131,7 +138,7 @@ struct Session: Codable, Equatable {
         jumped = nil
         short = nil
         if let n = e.warmAt { finishWarm(n, now: now); return }
-        logs.append(SetLog(name: e.name, weight: weight, reps: held ?? reps, at: now, t: e.t))
+        logs.append(SetLog(name: e.name, weight: weight, reps: held ?? reps, at: now, t: e.t, f: e.usual?.first?.name))
         keepPlace()
         lastAt = index
         plan[index].done += 1
@@ -211,6 +218,43 @@ struct Session: Codable, Equatable {
         guard paired else { return }
         for i in mates(index) + [index] { plan[i].group = nil }
     }
+
+    // MARK: other equipment
+
+    /// The exercise on the screen on other equipment, the usual one first when it was changed. What is already in the workout is left out.
+    var others: [DayPlan.Item] {
+        guard begun, let e = exercise, holdFrom == nil else { return [] }
+        let usual = e.usual?.first
+        let back = usual.map { [DayPlan.Item(n: $0.name, w: $0.choose ? nil : $0.weight, r: $0.reps, s: e.sets)] } ?? []
+        return back + (eq?[usual?.name ?? e.name] ?? []).filter { x in x.n != usual?.name && !plan.contains { $0.name == x.n } }
+    }
+
+    /// For the sets that are left, today only. The place in the workout and the sets that were done stay as they are.
+    mutating func swap(_ name: String) {
+        guard let x = others.first(where: { $0.n == name }) else { return }
+        keepPlace()
+        let e = plan[index]
+        var new: Exercise
+        if let u = e.usual?.first, u.name == name { new = u } else {
+            new = Exercise(name: x.n, weight: x.w ?? 0, reps: x.r, sets: e.sets, lastWeight: x.lw, lastReps: x.lr, choose: x.w == nil, warm: x.warm.isEmpty ? nil : x.warm)
+            var u = e.usual?.first ?? e
+            u.usual = nil
+            new.usual = [u]
+        }
+        new.sets = e.sets
+        new.done = e.done
+        new.group = e.group
+        // it was already used today: the same weight again
+        if let l = logs.last(where: { $0.name == name }) { new.weight = l.weight; new.reps = l.reps; new.choose = false }
+        effort[name] = nil
+        skippedAsk.remove(name)
+        plan[index] = new
+        swaps = (swaps ?? 0) + 1
+        open(index)
+    }
+
+    /// The set before was of another exercise, or on other equipment.
+    var fresh: Bool { lastAt != index || (setsDone > 0 && logs.last?.name != exercise?.name) }
 
     // MARK: an exercise that is held for time
 
@@ -355,7 +399,7 @@ struct Session: Codable, Equatable {
 
 extension Session {
     /// Changes with every set, every rest and every move, so a press that comes late is not counted twice.
-    var step: String { "\(logs.count).\(index).\(restUntil != nil ? 1 : holdFrom != nil ? 2 : 0)" + (warmed > 0 ? ".\(warmed)" : "") }
+    var step: String { "\(logs.count).\(index).\(restUntil != nil ? 1 : holdFrom != nil ? 2 : 0)" + (warmed > 0 ? ".\(warmed)" : "") + (swaps.map { ".s\($0)" } ?? "") }
 
     /// "חימום 1 מתוך 2", "סיבוב 1 מתוך 3" or "סט 1 מתוך 3".
     var place: String {
@@ -370,9 +414,10 @@ extension Session {
              index: index, weight: weight, reps: reps, choosing: choosing,
              rest: restUntil, length: restLength, ask: asking,
              did: finished ? [] : logs.filter { $0.name == plan[index].name }.map { .init(w: $0.weight, r: $0.reps, t: $0.t) },
-             fresh: lastAt != index, sets: logs.count, pulse: pulse,
+             fresh: fresh, sets: logs.count, pulse: pulse,
              z: zone(pulse, zones), hold: holdFrom, askT: askingTimed ? 1 : nil, change: changing?.name, drop: canDropSet,
-             wm: warming ? 1 : nil, at2: place, then: pair?.then, two: paired ? 1 : nil, rn: restName)
+             wm: warming ? 1 : nil, at2: place, then: pair?.then, two: paired ? 1 : nil, rn: restName,
+             eq: others.isEmpty ? nil : others.map { .init(n: $0.n, w: $0.w, u: $0.n == exercise?.usual?.first?.name ? 1 : nil) })
     }
 
     /// Does what was pressed on the iPhone. False when it was about a moment that has passed.
@@ -416,6 +461,9 @@ extension Session {
         case .add:
             guard let x = c.item, x.fine, canAdd else { return false }
             add(x)
+        case .swap:
+            guard let n = c.name, others.contains(where: { $0.n == n }) else { return false }
+            swap(n)
         case .pick:
             guard let i = c.value, canGo(i) else { return false }
             go(i)

@@ -86,6 +86,33 @@ final class FlowTests: XCTestCase {
         XCTAssertTrue(app.buttons["weight"].label.contains("60"), app.debugDescription)
     }
 
+    /// From the machine to a bar for the set that comes, and back during the rest.
+    func testOtherEquipment() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["TEEP_SCREEN"] = "set"
+        app.launch()
+        XCTAssertTrue(app.buttons["exercise"].waitForExistence(timeout: 30), app.debugDescription)
+        app.buttons["exercise"].tap()
+        XCTAssertTrue(app.buttons["equipment"].waitForExistence(timeout: 10), app.debugDescription)
+        app.buttons["equipment"].tap()
+        XCTAssertTrue(app.buttons["equip0"].waitForExistence(timeout: 10), app.debugDescription)
+        app.buttons["equip0"].tap()
+        XCTAssertTrue(shows(app, "לחיצת חזה עם מוט"), app.debugDescription)
+        XCTAssertTrue(app.buttons["weight"].label.contains("50"), app.debugDescription)
+        app.buttons["finish"].tap()
+        XCTAssertTrue(app.buttons["skip"].waitForExistence(timeout: 10), app.debugDescription)
+        app.buttons["exercise"].tap()
+        XCTAssertTrue(app.buttons["equipment"].waitForExistence(timeout: 10), app.debugDescription)
+        app.buttons["equipment"].tap()
+        XCTAssertTrue(app.buttons["equip0"].waitForExistence(timeout: 10), app.debugDescription)
+        app.buttons["equip0"].tap()
+        XCTAssertTrue(shows(app, "לחיצת חזה במכונה"), app.debugDescription)
+        app.buttons["skip"].tap()
+        XCTAssertTrue(app.buttons["finish"].waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(app.buttons["weight"].label.contains("60"), app.debugDescription)
+    }
+
     private func shows(_ app: XCUIApplication, _ name: String) -> Bool {
         app.buttons.matching(NSPredicate(format: "identifier == 'exercise' AND label CONTAINS %@", name)).firstMatch.waitForExistence(timeout: 10)
     }

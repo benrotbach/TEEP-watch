@@ -368,6 +368,51 @@ bring.item?.r = 5000
 bring.step = w.step
 check(!w.obey(bring, now: t0), "but not one that makes no sense")
 
+// Other equipment
+let bench = "לחיצת חזה במכונה", bar = "לחיצת חזה עם מוט", hands = "לחיצת חזה עם משקולות יד"
+let eqPage = #"{"v":1,"day":"2027-01-15","title":"A","kind":"strength","done":false,"rest":90,"ex":[{"n":"לחיצת חזה במכונה","w":60,"r":10,"s":3,"lw":57.5,"lr":12,"wu":[[30,8]]},{"n":"חתירה בכבל בישיבה","w":50,"r":10,"s":3}],"more":[{"id":"B","title":"B","ex":[{"n":"לחיצת חזה במכונה","w":60,"r":10,"s":3}]}],"eq":{"לחיצת חזה במכונה":[{"n":"לחיצת חזה עם מוט","w":50,"r":9,"s":3,"lw":50,"lr":9,"wu":[[25,8]]},{"n":"לחיצת חזה עם משקולות יד","w":null,"r":8,"s":3},{"n":"","w":1,"r":1,"s":1},{"n":"חתירה בכבל בישיבה","w":50,"r":10,"s":3}],"ריק":[]}}"#
+let eqDay = DayPlan.read(Data(eqPage.utf8))!
+check(eqDay.eq?[bench]?.count == 3 && eqDay.eq?["ריק"] == nil, "the equipment is read, and nonsense is left out")
+check(DayPlan.read(Data(timedPage.utf8))?.eq == nil, "a page from before this has none")
+var g = Session(eqDay, started: t0)
+check(g.others.isEmpty, "nothing to change before the start")
+g.begin(now: t0)
+check(g.others.map(\.n) == [bar, hands], "other equipment, without what is in the workout already")
+g.swap(bar)
+check(g.exercise?.name == bar && g.warming && g.weight == 25 && g.plan.count == 2, "changed before the first set, with its own warm-up")
+g.swap(bench); g.skipWarm()
+check(g.exercise?.name == bench && g.weight == 60 && g.exercise?.usual == nil && g.others.map(\.n) == [bar, hands], "and back, as it was")
+g.weight = 62.5
+g.finishSet(now: t0)
+check(!g.fresh, "the same exercise goes on")
+g.swap(hands)
+check(g.exercise?.name == hands && g.choosing && g.setsDone == 1 && g.exercise?.sets == 3 && g.restUntil != nil && g.fresh && g.asking == nil, "changed in the rest: two sets are left, the weight is to be chosen, no question")
+check(g.others.map(\.n) == [bench, bar] && copyable(g), "the usual one is first in the list, and it is saved and loaded")
+g.weight = 20; g.choosing = false; g.endRest(); g.finishSet(now: at(100)); g.endRest()
+check(!g.fresh && g.setsDone == 2, "one set on it")
+g.swap(bar); g.swap(hands)
+check(g.weight == 20 && !g.choosing && g.exercise?.usual?.first?.name == bench, "what was used today comes back with its weight, and the usual one is still known")
+g.swap(bench)
+check(g.weight == 62.5, "the usual one too")
+g.swap(hands); g.finishSet(now: at(200))
+check(g.asking == hands && g.index == 1, "the question is about the last one that was done")
+g.answer(.few); g.endNow()
+check(g.result?.sets == [.init(n: bench, w: 62.5, r: 10, t: 0), .init(n: hands, w: 20, r: 8, t: 0, f: bench), .init(n: hands, w: 20, r: 8, t: 0, f: bench)] && g.result?.eff == [hands: 1], "the page is told what took the place of what")
+check(g.others.isEmpty, "nothing to change after the end")
+check(Session(eqDay.more![0], day: eqDay.day, rest: 90, started: t0, eq: eqDay.eq).eq?[bench] != nil, "a workout from the list has it too")
+w = Session(eqDay, started: t0); w.begin(now: t0); w.skipWarm()
+var change = LiveCommand(act: .swap, id: w.id, step: w.step, name: bar)
+let early = w.step
+check(Live.read(try JSONEncoder().encode(w.live(now: t0, pulse: 0)))?.eq == [.init(n: bar, w: 50), .init(n: hands, w: nil)], "the iPhone sees the equipment")
+check(w.obey(change, now: t0) && w.exercise?.name == bar && !w.obey(change, now: t0), "changed from the iPhone, once")
+check(!tell(.done, step: early) && w.logs.isEmpty, "a press from before the change does not count")
+change.step = w.step; change.name = "משהו אחר"
+check(!w.obey(change, now: t0), "only equipment from the list")
+var both = eqDay; both.ex[0].wu = nil; both.ex[0].g = 1; both.ex[1].g = 1; both.eq?[bench]?[0].wu = nil
+g = Session(both, started: t0); g.begin(now: t0); g.finishSet(now: t0)
+g.finishSet(now: at(10)); g.endRest(); g.swap(bar)
+check(g.pair?.at == 1 && g.pair?.then == "חתירה בכבל בישיבה" && g.place == "סיבוב 2 מתוך 3", "a superset stays a superset")
+
 // Strava
 var toStrava = h.result!
 toStrava.detail = .init(start: t0.timeIntervalSince1970, secs: 420, title: "ליבה", cal: 80, at: [0, 5, 5, 11, 900], hr: [90, 95, 96, 999, 100])

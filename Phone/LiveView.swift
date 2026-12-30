@@ -55,6 +55,11 @@ final class LiveDesk: ObservableObject {
         ask(LiveCommand(act: .add, id: l.id, step: l.step, item: x))
     }
 
+    func swap(_ name: String) {
+        guard let l = live else { return }
+        ask(LiveCommand(act: .swap, id: l.id, step: l.step, name: name))
+    }
+
     private func ask(_ c: LiveCommand) {
         let press = c.act != .look
         if press { waiting += 1 }
@@ -146,7 +151,8 @@ final class LiveDesk: ObservableObject {
         heard = screen == "lost" ? Date().addingTimeInterval(-60) : Date.distantFuture
         live = Live(id: "x", at: Date(), step: "", started: Date().addingTimeInterval(-760),
                     ex: ex, index: over ? 4 : 0, weight: 60, reps: 10, choosing: false, rest: rest ? Date().addingTimeInterval(58) : nil, length: 90,
-                    ask: screen.hasSuffix("ask") ? names[over ? 3 : 0].0 : nil, did: did, fresh: false, sets: over ? 12 : n, pulse: 118, z: 2, change: names[0].0, drop: true)
+                    ask: screen.hasSuffix("ask") ? names[over ? 3 : 0].0 : nil, did: did, fresh: false, sets: over ? 12 : n, pulse: 118, z: 2, change: names[0].0, drop: true,
+                    eq: over ? nil : [.init(n: "לחיצת חזה עם מוט", w: 50), .init(n: "לחיצת חזה עם משקולות יד", w: nil), .init(n: "שכיבות סמיכה", w: 0)])
         small = screen == "small"
     }
 
@@ -159,11 +165,17 @@ final class LiveDesk: ObservableObject {
         for _ in 0..<200 where live == nil { try? await Task.sleep(for: .seconds(1)) }
         var said = "no workout: \(WatchLink.shared.state) front \(front)"
         if let l = live {
+            // there and back on other equipment, and then as if nothing happened
             said = "seen \(l.step)"
+            swap("לחיצת חזה עם מוט")
+            await until { self.live?.now?.n == "לחיצת חזה עם מוט" }
+            said += ", other equipment \(live?.weight ?? 0) \(live?.eq?.first?.u ?? 0)"
+            swap("לחיצת חזה במכונה")
+            await until { self.live?.now?.n == "לחיצת חזה במכונה" }
             turn(weight: 1)
             await until { self.waiting == 0 }
             press(.done)
-            await until { self.live?.step == "2.0.1" }
+            await until { self.live?.step == "2.0.1.s2" }
             said += ", after a set \(live?.step ?? "none") weight \(live?.did.last?.w ?? 0)"
             press(.pick, 2)
             await until { self.live?.index == 2 }
@@ -235,6 +247,7 @@ struct LiveView: View {
     @EnvironmentObject var desk: LiveDesk
     let l: Live
     @State private var listing = false
+    @State private var equipping = false
     @State private var adding = false
     @State private var typed = ""
     @State private var timed: Bool?
@@ -262,11 +275,13 @@ struct LiveView: View {
         .environment(\.layoutDirection, .rightToLeft)
         .dynamicTypeSize(...DynamicTypeSize.xLarge)
         .sheet(isPresented: $listing) { list }
+        .sheet(isPresented: $equipping) { equipment }
         .onAppear {
             UIApplication.shared.isIdleTimerDisabled = true
             #if DEBUG
             if ["list", "holdadd", "superlist"].contains(ProcessInfo.processInfo.environment["TEEP_LIVE"]) { listing = true }
             if ProcessInfo.processInfo.environment["TEEP_LIVE"] == "holdadd" { adding = true }
+            if ProcessInfo.processInfo.environment["TEEP_LIVE"] == "equip" { equipping = true }
             #endif
         }
         .onDisappear { UIApplication.shared.isIdleTimerDisabled = false }
@@ -428,7 +443,40 @@ struct LiveView: View {
         }
     }
 
-    private var other: some View { plain("לבחור או להוסיף תרגיל") { listing = true } }
+    @ViewBuilder private var other: some View {
+        if l.eq == nil { plain("לבחור או להוסיף תרגיל") { listing = true } } else {
+            HStack(spacing: 10) {
+                plain("להחליף ציוד") { equipping = true }
+                plain("תרגיל אחר") { listing = true }.accessibilityLabel("לבחור או להוסיף תרגיל")
+            }
+        }
+    }
+
+    /// The same exercise on other equipment, for the sets that are left.
+    private var equipment: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("להחליף ציוד").font(.title2.weight(.heavy)).padding(.top, 10)
+                Text("במקום \(l.now?.n ?? ""), רק להיום. הסטים שכבר עשית נשארים.").foregroundStyle(Color.dim).padding(.bottom, 6)
+                ForEach(Array((l.eq ?? []).enumerated()), id: \.offset) { _, x in
+                    Button { desk.swap(x.n); equipping = false } label: {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(x.n).font(.headline)
+                            Text(x.u == 1 ? "חזרה לתרגיל הרגיל" : x.w.map { $0 == 0 ? "משקל גוף" : "פעם אחרונה \(kilos($0))" } ?? "בוחרים משקל").font(.subheadline).foregroundStyle(Color.dim)
+                        }
+                        .padding(12).frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)
+                        .overlay(Rectangle().strokeBorder(Color.dim, lineWidth: 1)).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+                plain("חזרה") { equipping = false }.padding(.top, 8)
+            }
+            .padding(20)
+        }
+        .foregroundStyle(Color.paper)
+        .background(Color.ink.ignoresSafeArea())
+        .environment(\.layoutDirection, .rightToLeft)
+    }
 
     private func plain(_ title: String, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {

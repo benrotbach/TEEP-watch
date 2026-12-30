@@ -45,6 +45,8 @@ struct Exercise: Codable, Equatable {
     var warmDone: Int? = nil
     /// Two exercises with the same number are done in turns.
     var group: Int? = nil
+    /// The usual exercise, when this one took its place for today: other equipment. One at most.
+    var usual: [Exercise]? = nil
     var timed: Bool { t == 1 }
     var isDone: Bool { done >= sets }
     /// The warm-up set that waits now. After the first real set there is none any more.
@@ -136,6 +138,8 @@ struct DayPlan: Codable, Equatable {
         var fine: Bool { day.count == 10 && ex.count <= 40 && ex.allSatisfy(\.fine) && (run ?? []).count <= 80 && (run ?? []).allSatisfy(\.fine) }
     }
     var next: [Day]? = nil
+    /// The same exercise on other equipment, by the usual name.
+    var eq: [String: [Item]]? = nil
 
     /// The plan as it is on this day: the watch knows its workout also when the iPhone was not opened since. Nil when the day is not known.
     func on(_ today: String) -> DayPlan? {
@@ -169,6 +173,7 @@ struct DayPlan: Codable, Equatable {
         else { return nil }
         p.more = p.more?.filter(\.fine)
         p.next = p.next.map { Array($0.filter(\.fine).prefix(7)) }
+        p.eq = p.eq.map { $0.mapValues { Array($0.filter { $0.fine && $0.t != 1 }.prefix(6)) }.filter { !$0.value.isEmpty } }
         p.names = p.names.map { Array($0.filter(\.fine).prefix(80)) }
         if let c = p.cat, !(1...200).contains(c.r) || !(1...20).contains(c.s) || c.l.count > 20 { p.cat = nil }
         if let z = p.zones, z.count != 4 || z != z.sorted() || !z.allSatisfy({ (60...230).contains($0) }) { p.zones = nil }
@@ -198,6 +203,8 @@ struct WorkoutResult: Codable, Equatable {
         var r: Int
         /// 1 = `r` is seconds, 0 = reps. No word = a watch app from before this was known.
         var t: Int? = nil
+        /// The usual exercise, when this one took its place for today.
+        var f: String? = nil
     }
     /// Only for the file that goes to Strava. The TEEP page does not get it.
     struct Detail: Codable, Equatable {

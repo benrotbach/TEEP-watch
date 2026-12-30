@@ -56,6 +56,9 @@ struct Live: Codable, Equatable {
     var two: Int? = nil
     /// The title of the rest.
     var rn: String? = nil
+    /// The exercise on the screen on other equipment. `u` = 1 for the usual one.
+    struct Alt: Codable, Equatable { var n: String; var w: Double?; var u: Int? = nil }
+    var eq: [Alt]? = nil
 
     var place: String { at2 ?? "סט \((now?.d ?? 0) + 1) מתוך \(now?.s ?? 0)" }
 
@@ -77,7 +80,7 @@ struct Live: Codable, Equatable {
 
 /// One press on the iPhone. The watch leads the workout, so it decides whether the press still fits.
 struct LiveCommand: Codable, Equatable {
-    enum Act: String, Codable { case look, done, numbers, pick, more, skip, effort, hold, cancel, plus, minus, add, cool, split }
+    enum Act: String, Codable { case look, done, numbers, pick, more, skip, effort, hold, cancel, plus, minus, add, cool, split, swap }
     var act: Act
     var id = ""
     var step = ""
@@ -87,6 +90,8 @@ struct LiveCommand: Codable, Equatable {
     var reps: Int? = nil
     /// The exercise for "add".
     var item: DayPlan.Item? = nil
+    /// The name for "swap".
+    var name: String? = nil
 }
 
 /// The weights TEEP uses: 0 (body weight), 2 to 10 in steps of 2, then steps of 2.5.

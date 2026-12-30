@@ -114,7 +114,7 @@ part() {
     boot "$WATCH"
     xcrun simctl install "$WATCH" build/dd/Build/Products/Debug-watchsimulator/TeepWatch.app
     mkdir -p out/shots
-    for s in ${SHOTS:-start other otherplan set warm warmrest super1 super2 superrest superpick holdset hold add addlist pick menu rest next ask done none choose runstart runwork runfast runslow runhigh runrest runeasy rundone face}; do
+    for s in ${SHOTS:-start other otherplan set warm warmrest super1 super2 superrest superpick holdset hold add addlist pick equip swapped swaprest menu rest next ask done none choose runstart runwork runfast runslow runhigh runrest runeasy rundone face}; do
       SIMCTL_CHILD_TEEP_SCREEN=$s xcrun simctl launch --terminate-running-process "$WATCH" com.teepapp.teep.watchkitapp
       if [ "$s" = start ]; then sleep 15; else sleep 4; fi
       xcrun simctl io "$WATCH" screenshot "$PWD/out"/shots/$s.png
@@ -145,6 +145,7 @@ part() {
   tap-b) together; run_test $1 FlowTests/testOneMoreSet -only-testing:TeepWatchUITests/FlowTests/testChooseExercise ;;
   tap-e) together; run_test $1 FlowTests/testWarmAndPair ;;
   tap-c) together; run_test $1 FlowTests/testHoldAndAdd -only-testing:TeepWatchUITests/FlowTests/testNewExercise ;;
+  tap-f) together; run_test $1 FlowTests/testOtherEquipment ;;
   tap-d) together; run_test $1 FlowTests/testAnotherWorkout -only-testing:TeepWatchUITests/FlowTests/testWholeRun -only-testing:TeepWatchUITests/FlowTests/testEndingEarly ;;
   # only the choice of another workout: its pictures and its taps
   other) SHOTS="start other otherplan" part pictures; run_test other FlowTests/testAnotherWorkout ;;
@@ -155,7 +156,7 @@ part() {
     boot "$PHONE"
     xcrun simctl install "$PHONE" build/dd/Build/Products/Debug-iphonesimulator/Teep.app
     mkdir -p out/live
-    for s in ${SCREENS:-set zones holding holdadd rest list ask over warm warmrest super super2 superrest superlist lost small lock strava stravaon}; do
+    for s in ${SCREENS:-set zones holding holdadd rest list equip ask over warm warmrest super super2 superrest superlist lost small lock strava stravaon}; do
       SIMCTL_CHILD_TEEP_LIVE=$s xcrun simctl launch --terminate-running-process "$PHONE" com.teepapp.teep
       sleep 5
       # a slow Mac: an empty screen is a small file, the home screen a very big one
@@ -184,7 +185,7 @@ part() {
     xcrun simctl io "$WATCH" screenshot "$PWD/out"/live/talk-watch.png
     echo "THE TALK: $said"
     # from set 2 of the first exercise: one more set with a heavier weight, then the third exercise
-    [ "$said" = "seen 1.0.0, after a set 2.0.1 weight 62.5, after a choice 2.2.1, added 1 3 of 5, holding true, held true" ]
+    [ "$said" = "seen 1.0.0, other equipment 50.0 1, after a set 2.0.1.s2 weight 62.5, after a choice 2.2.1.s2, added 1 3 of 5, holding true, held true" ]
     ;;
   # the plan of today reaches the watch: first the watch asks for it, then the iPhone sends another one
   plan)

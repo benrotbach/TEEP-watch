@@ -190,12 +190,23 @@ struct ChooseView: View {
 struct PickView: View {
     @EnvironmentObject var store: Store
     let close: () -> Void
+    @State private var equipping = false
     var body: some View {
+        if equipping, let e = store.session.exercise { EquipView(e: e, back: { equipping = false }, close: close) } else { list }
+    }
+    private var list: some View {
         let s = store.session
-        VStack(spacing: 6) {
+        return VStack(spacing: 6) {
             Text(s.restUntil == nil ? "מה עכשיו?" : "מה אחרי המנוחה?").font(.system(size: 19, weight: .heavy)).lineLimit(1).minimumScaleFactor(0.7)
             ScrollView {
                 VStack(spacing: 6) {
+                    if !s.others.isEmpty {
+                        Button { equipping = true } label: {
+                            Text("להחליף ציוד").font(.system(size: 16, weight: .heavy)).foregroundStyle(Color.ink).lineLimit(1).minimumScaleFactor(0.7)
+                                .frame(maxWidth: .infinity, minHeight: 44).background(Color.lime).contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain).accessibilityIdentifier("equipment")
+                    }
                     if s.paired {
                         Button { store.split(); close() } label: {
                             Text("להפריד את הסופר־סט").font(.system(size: 15, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.7)
@@ -225,6 +236,41 @@ struct PickView: View {
             }
         }
         .padding(.horizontal, 6)
+        .foregroundStyle(Color.paper)
+        .environment(\.layoutDirection, .rightToLeft)
+    }
+}
+
+/// The exercise of now on other equipment, for today only.
+struct EquipView: View {
+    @EnvironmentObject var store: Store
+    let e: Exercise
+    let back: () -> Void
+    let close: () -> Void
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 6) {
+                Text("להחליף ציוד").font(.system(size: 19, weight: .heavy))
+                Text("במקום \(e.name), רק להיום").font(.system(size: 14)).foregroundStyle(Color.dim).multilineTextAlignment(.center)
+                ForEach(Array(store.session.others.enumerated()), id: \.offset) { i, x in
+                    Button { store.swap(x.n); close() } label: {
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(x.n).font(.system(size: 16, weight: .heavy)).lineLimit(2).minimumScaleFactor(0.75)
+                            Text(x.n == e.usual?.first?.name ? "חזרה לתרגיל הרגיל" : x.w.map { $0 == 0 ? "משקל גוף" : "פעם אחרונה \(weightText($0)) ק״ג" } ?? "בוחרים משקל")
+                                .font(.system(size: 13)).foregroundStyle(Color.dim).lineLimit(1).minimumScaleFactor(0.8)
+                        }
+                        .padding(.horizontal, 10).frame(maxWidth: .infinity, minHeight: 50, alignment: .leading)
+                        .overlay(Rectangle().strokeBorder(Color.dim, lineWidth: 1)).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain).accessibilityIdentifier("equip\(i)")
+                }
+                Button(action: back) {
+                    Text("חזרה").font(.system(size: 15, weight: .semibold)).frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(.horizontal, 6)
+        }
         .foregroundStyle(Color.paper)
         .environment(\.layoutDirection, .rightToLeft)
     }
@@ -499,9 +545,9 @@ struct RestView: View {
             } else {
             Button { store.picking = true } label: {
             VStack(spacing: 0) {
-                Text(s.pair != nil || s.warming ? "הבא: \(s.place)" : s.lastAt != s.index ? "הבא: \(s.exercise?.name ?? "")" : "הבא: \(s.place)")
+                Text(s.pair != nil || s.warming ? "הבא: \(s.place)" : s.fresh ? "הבא: \(s.exercise?.name ?? "")" : "הבא: \(s.place)")
                 if let both = s.round { ForEach(both, id: \.self) { Text($0) } } else {
-                if s.lastAt != s.index, s.pair != nil || s.warming { Text(s.exercise?.name ?? "").fontWeight(.heavy) }
+                if s.fresh, s.pair != nil || s.warming { Text(s.exercise?.name ?? "").fontWeight(.heavy) }
                 Text((s.choosing ? "בוחרים משקל" : s.weight == 0 ? "משקל גוף" : weightText(s.weight) + " ק״ג") + " · " + amountText(s.reps, s.exercise?.timed == true))
                 }
             }

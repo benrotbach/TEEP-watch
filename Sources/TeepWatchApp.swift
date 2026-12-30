@@ -208,7 +208,7 @@ final class Store: ObservableObject {
         } else {
             run = nil
             keepRun()
-            session = Session(o, day: dayText(now), rest: last?.rest ?? 90, started: now)
+            session = Session(o, day: dayText(now), rest: last?.rest ?? 90, started: now, eq: last?.eq)
             startSets()
         }
     }
@@ -335,10 +335,11 @@ final class Store: ObservableObject {
         if run != nil { endRunNow(); return }
         let any = !session.logs.isEmpty
         if any { session.endNow() } else if session.extra != nil { home() } else {
-            var again = Session(plan: session.plan.map { var e = $0; e.warmDone = nil; return e }, started: Date())
+            var again = Session(plan: session.plan.map { var e = $0.usual?.first ?? $0; e.warmDone = nil; return e }, started: Date())
             again.day = session.day
             again.rest = session.rest
             again.title = session.title
+            again.eq = session.eq
             session = again
         }
         WKInterfaceDevice.current().play(.stop)
@@ -411,6 +412,11 @@ final class Store: ObservableObject {
 
     func split() {
         session.split()
+        buzz(.click)
+    }
+
+    func swap(_ name: String) {
+        session.swap(name)
         buzz(.click)
     }
 
@@ -505,9 +511,15 @@ final class Store: ObservableObject {
             if screen == "superrest" { s.finishSet(now: now) }
             return s
         }
+        // invented equipment, for the pictures and the taps
+        s.eq = ["לחיצת חזה במכונה": [.init(n: "לחיצת חזה עם מוט", w: 50, r: 9, s: 3, lw: 50, lr: 9), .init(n: "לחיצת חזה עם משקולות יד", w: nil, r: 8, s: 3), .init(n: "שכיבות סמיכה", w: 0, r: 12, s: 3)]]
         func sets(_ n: Int) { for _ in 0..<n { s.finishSet(now: now); s.endRest() } }
         switch screen {
-        case "set", "menu", "pick", "add", "addlist": sets(1)
+        case "set", "menu", "pick", "equip", "add", "addlist": sets(1)
+        case "swapped", "swaprest":
+            sets(1)
+            s.swap("לחיצת חזה עם מוט")
+            if screen == "swaprest" { s.finishSet(now: now); s.swap("לחיצת חזה במכונה"); s.restUntil = now.addingTimeInterval(68) }
         case "rest":
             sets(1)
             s.finishSet(now: now)
@@ -590,7 +602,7 @@ struct MainView: View {
         .sheet(isPresented: $store.choosing) { ChooseView().environmentObject(store) }
         .sheet(isPresented: $store.adding) { AddView().environmentObject(store) }
         #if DEBUG
-        .onAppear { if ["add", "addlist"].contains(ProcessInfo.processInfo.environment["TEEP_SCREEN"]) { store.adding = true }; if ProcessInfo.processInfo.environment["TEEP_SCREEN"] == "menu" { asking = true }; if ProcessInfo.processInfo.environment["TEEP_SCREEN"] == "pick" || ProcessInfo.processInfo.environment["TEEP_SCREEN"] == "superpick" { store.picking = true }; if ["other", "otherplan"].contains(ProcessInfo.processInfo.environment["TEEP_SCREEN"]) { store.choosing = true } }
+        .onAppear { if ["add", "addlist"].contains(ProcessInfo.processInfo.environment["TEEP_SCREEN"]) { store.adding = true }; if ProcessInfo.processInfo.environment["TEEP_SCREEN"] == "menu" { asking = true }; if ProcessInfo.processInfo.environment["TEEP_SCREEN"] == "pick" || ProcessInfo.processInfo.environment["TEEP_SCREEN"] == "superpick" || ProcessInfo.processInfo.environment["TEEP_SCREEN"] == "equip" { store.picking = true }; if ["other", "otherplan"].contains(ProcessInfo.processInfo.environment["TEEP_SCREEN"]) { store.choosing = true } }
         #endif
         .font(.system(size: 15, weight: .semibold))
         .toolbar {
