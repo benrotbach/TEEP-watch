@@ -148,6 +148,7 @@ part() {
   tap-f) together; run_test $1 FlowTests/testOtherEquipment ;;
   tap-d) together; run_test $1 FlowTests/testAnotherWorkout -only-testing:TeepWatchUITests/FlowTests/testWholeRun -only-testing:TeepWatchUITests/FlowTests/testEndingEarly ;;
   # only the choice of another workout: its pictures and its taps
+  equip) SHOTS="start set pick equip swapped swaprest" part pictures ;;
   other) SHOTS="start other otherplan" part pictures; run_test other FlowTests/testAnotherWorkout ;;
   # the workout on the iPhone: its screens, and then a real talk between a watch and an iPhone
   live) part screens; part talk ;;

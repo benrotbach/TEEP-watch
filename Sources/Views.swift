@@ -192,7 +192,12 @@ struct PickView: View {
     let close: () -> Void
     @State private var equipping = false
     var body: some View {
-        if equipping, let e = store.session.exercise { EquipView(e: e, back: { equipping = false }, close: close) } else { list }
+        Group {
+            if equipping, let e = store.session.exercise { EquipView(e: e, back: { equipping = false }, close: close) } else { list }
+        }
+        #if DEBUG
+        .onAppear { if ProcessInfo.processInfo.environment["TEEP_SCREEN"] == "equip" { equipping = true } }
+        #endif
     }
     private var list: some View {
         let s = store.session
