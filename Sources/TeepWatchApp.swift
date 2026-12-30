@@ -50,7 +50,7 @@ final class Store: ObservableObject {
             keep = false
             session = Store.staged(screen, now: now)
             run = Store.stagedRun(screen, now: now)
-            if ["start", "other", "otherplan", "otherflow", "add", "addlist", "set", "hold", "rest"].contains(screen) { last = Store.samplePlan(now) }
+            if ["start", "other", "otherplan", "otherflow", "add", "addlist", "set", "hold", "rest", "counted", "countednone", "countedask"].contains(screen) { last = Store.samplePlan(now) }
             if screen.hasPrefix("counted") { counted = Counted(reps: screen == "countednone" ? nil : 9) }
             // For the test of the talk with the iPhone: an invented workout, a real link.
             if env["TEEP_LINK"] != nil { startLink() }

@@ -60,6 +60,8 @@ struct PulseLine: View {
     @EnvironmentObject var store: Store
     @EnvironmentObject var meter: Meter
     var since: Date?
+    /// Said in place of the time of the workout. A line of its own does not fit on the rest screen
+    var note: String?
     var body: some View {
         let from = since ?? store.session.started
         let z = store.zoneNow
@@ -75,8 +77,12 @@ struct PulseLine: View {
             #if DEBUG
             .accessibilityValue(meter.trace + (meter.problem.map { " problem: " + $0 } ?? ""))
             #endif
-            TimelineView(.periodic(from: from, by: 1)) { t in
-                Text(clockText(max(0, t.date.timeIntervalSince(from).rounded(.down))))
+            if let note {
+                Text(note).lineLimit(1).accessibilityIdentifier("counted")
+            } else {
+                TimelineView(.periodic(from: from, by: 1)) { t in
+                    Text(clockText(max(0, t.date.timeIntervalSince(from).rounded(.down))))
+                }
             }
         }
         .font(.system(size: 15, weight: .semibold)).monospacedDigit()
@@ -493,10 +499,7 @@ struct RestView: View {
                     Bar(share: s.restShare(now: t.date))
                 }
             }
-            if let c = store.counted {
-                Text(c.reps.map { "ספרתי \($0) חזרות" } ?? "לא הצלחתי לספור").font(.system(size: 13)).foregroundStyle(Color.dim).lineLimit(1).accessibilityIdentifier("counted")
-            }
-            PulseLine()
+            PulseLine(note: store.counted.map { c in c.reps.map { "ספרתי \($0)" } ?? "לא נספר" })
             if s.asking != nil {
                 EffortRow().frame(maxHeight: .infinity)
             } else {
