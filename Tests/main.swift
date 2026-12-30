@@ -402,10 +402,10 @@ check(g.others.isEmpty, "nothing to change after the end")
 check(Session(eqDay.more![0], day: eqDay.day, rest: 90, started: t0, eq: eqDay.eq).eq?[bench] != nil, "a workout from the list has it too")
 w = Session(eqDay, started: t0); w.begin(now: t0); w.skipWarm()
 var change = LiveCommand(act: .swap, id: w.id, step: w.step, name: bar)
-let early = w.step
+let beforeSwap = w.step
 check(Live.read(try JSONEncoder().encode(w.live(now: t0, pulse: 0)))?.eq == [.init(n: bar, w: 50), .init(n: hands, w: nil)], "the iPhone sees the equipment")
 check(w.obey(change, now: t0) && w.exercise?.name == bar && !w.obey(change, now: t0), "changed from the iPhone, once")
-check(!tell(.done, step: early) && w.logs.isEmpty, "a press from before the change does not count")
+check(!tell(.done, step: beforeSwap) && w.logs.isEmpty, "a press from before the change does not count")
 change.step = w.step; change.name = "משהו אחר"
 check(!w.obey(change, now: t0), "only equipment from the list")
 var both = eqDay; both.ex[0].wu = nil; both.ex[0].g = 1; both.ex[1].g = 1; both.eq?[bench]?[0].wu = nil
