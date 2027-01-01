@@ -176,12 +176,25 @@ part() {
     [ -d $W ] || W=$A/Watch/TeepWatch.app
     xcrun simctl install "$WATCH" $W
     mkdir -p out/live
-    SIMCTL_CHILD_TEEP_LINK=1 SIMCTL_CHILD_TEEP_SCREEN=set xcrun simctl launch --terminate-running-process "$WATCH" com.teepapp.teep.watchkitapp
-    sleep 20
-    SIMCTL_CHILD_TEEP_LIVE=try xcrun simctl launch --terminate-running-process "$PHONE" com.teepapp.teep
-    local said="" f="$(xcrun simctl get_app_container "$PHONE" com.teepapp.teep data)/Documents/live.txt"
-    for i in $(seq 400); do [ -f "$f" ] && break; sleep 3; done
-    said=$(cat "$f" || true)
+    local said="" f="" round
+    for round in 1 2 3; do
+      # two simulators do not always find each other. Then both start again, and the question is the same one
+      if [ $round != 1 ]; then
+        xcrun simctl shutdown "$WATCH" 2>/dev/null || true; xcrun simctl shutdown "$PHONE" 2>/dev/null || true
+        sleep 5; boot "$PHONE"; boot "$WATCH"
+        xcrun simctl install "$PHONE" $A; xcrun simctl install "$WATCH" $W
+        sleep 30
+      fi
+      f="$(xcrun simctl get_app_container "$PHONE" com.teepapp.teep data)/Documents/live.txt"; rm -f "$f"
+      SIMCTL_CHILD_TEEP_LINK=1 SIMCTL_CHILD_TEEP_SCREEN=set xcrun simctl launch --terminate-running-process "$WATCH" com.teepapp.teep.watchkitapp
+      sleep 20
+      SIMCTL_CHILD_TEEP_LIVE=try xcrun simctl launch --terminate-running-process "$PHONE" com.teepapp.teep
+      for i in $(seq 400); do [ -f "$f" ] && break; sleep 3; done
+      said=$(cat "$f" || true)
+      echo "ROUND $round: $said"
+      # only when they never met. Anything that went wrong in the talk itself is a failure
+      case "$said" in "no workout: "*"reachable false"*) ;; *) break ;; esac
+    done
     xcrun simctl io "$PHONE" screenshot "$PWD/out"/live/talk-phone.png
     xcrun simctl io "$WATCH" screenshot "$PWD/out"/live/talk-watch.png
     echo "THE TALK: $said"
