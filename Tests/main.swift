@@ -421,10 +421,16 @@ let made = StravaFile.make(toStrava, zone: israel)!
 check(made.start_time == "2027-01-15T08:00:00Z" && made.utc_offset == 7200 && made.elapsed_time == 420 && made.active_time == 420 && made.total_calories == 80, "when it was, by the clock here")
 check(made.streams == .init(time: [0, 5], active: [true, true], heartrate: [90, 95]), "only pulses that make sense, each second once")
 check(made.sets.count == h.logs.count && made.sets[0] == .init(exercise_type: "SIDE_PLANK", repetitions: nil, weight: 10, duration: 40), "seconds are a duration, not reps")
-let bare = StravaFile.make(toStrava, zone: israel, bare: true)!
+let bare = StravaFile.make(toStrava, zone: israel, way: .bare)!
 let bareKeys = try JSONSerialization.jsonObject(with: JSONEncoder().encode(bare)) as! [String: Any]
 check(Set(bareKeys.keys) == ["version", "start_time", "utc_offset", "elapsed_time", "creator", "sets"] && bare.sets == made.sets, "the simpler file has the same sets, and only what Strava must have")
-check(StravaFile.Way.allCases == [.whole, .bare, .typed] && StravaFile.Way.whole.note == nil && StravaFile.Way.typed.note != nil, "the whole file goes first, and the person is told when it went another way")
+let beats = StravaFile.make(toStrava, zone: israel, way: .pulse)!
+let beatsJson = try JSONSerialization.jsonObject(with: JSONEncoder().encode(beats)) as! [String: Any]
+check(Set(beatsJson.keys) == ["version", "start_time", "utc_offset", "elapsed_time", "creator", "sets", "streams"] && Set((beatsJson["streams"] as! [String: Any]).keys) == ["time", "heartrate"], "the second file has the pulse, and nothing else that is not a must")
+check(beats.streams?.heartrate == made.streams?.heartrate && beats.streams?.time == made.streams?.time && made.streams?.active?.count == made.streams?.time.count && beats.sets == made.sets, "the same pulse and the same sets in both")
+check(Set(StravaFile.Way.allCases.filter { $0 != .typed }.map(\.mark)).count == 3, "each file has a name of its own")
+check(StravaFile.join([]) == nil && StravaFile.join(["400: a", "400: a", "400: b"]) == "400: a / 400: b", "every answer of Strava once")
+check(StravaFile.Way.allCases == [.whole, .pulse, .bare, .typed] && StravaFile.Way.whole.note == nil && StravaFile.Way.typed.note != nil, "the whole file goes first, and the person is told when it went another way")
 check(StravaFile.words(toStrava).hasPrefix("פלאנק צידי עם משקולות: 10 ק״ג, 40 שניות\n") && StravaFile.title(toStrava) == "ליבה", "the names stay in the words of TEEP")
 check(StravaFile.make(h.result!) == nil && StravaFile.make(ran) == nil, "nothing to make with no time, or from a run")
 for (n, k) in [("לחיצת חזה עם משקולות יד", "DUMBBELL_BENCH_PRESS"), ("פשיטת מרפקים בפולי עליון", "CABLE_TRICEPS_PUSHDOWN"), ("משיכה בפולי עליון", "LAT_PULLDOWN"), ("מתח", "PULL_UP_GENERIC"), ("הרמות רגליים בתלייה", "LEG_RAISE_GENERIC"), ("תלייה על מתח", "DEAD_HANG"),

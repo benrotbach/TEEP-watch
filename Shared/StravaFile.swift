@@ -6,7 +6,7 @@ enum StravaFile {
         struct Maker: Codable, Equatable { var name: String }
         struct Streams: Codable, Equatable {
             var time: [Int]
-            var active: [Bool]
+            var active: [Bool]? = nil
             var heartrate: [Int]
         }
         struct One: Codable, Equatable {
@@ -30,6 +30,8 @@ enum StravaFile {
     enum Way: Int, CaseIterable {
         /// Everything, with the pulse.
         case whole
+        /// The fields that Strava must have, and the pulse. No calories, and nothing else that it may refuse.
+        case pulse
         /// The same exercises and sets, with only the fields that Strava must have.
         case bare
         /// An activity that was typed in. The exercises are in its description.
@@ -39,23 +41,34 @@ enum StravaFile {
         var note: String? {
             switch self {
             case .whole: return nil
+            case .pulse: return "עם הדופק, בלי הקלוריות"
             case .bare: return "בלי הדופק, כי סטרווה לא קיבלה את הקובץ המלא"
             case .typed: return "כפעילות רגילה, והתרגילים כתובים בתיאור"
             }
         }
+
+        /// The end of the name of the file, so that Strava does not take one way for another.
+        var mark: String {
+            switch self {
+            case .pulse: return "-p"
+            case .bare: return "-b"
+            case .whole, .typed: return ""
+            }
+        }
     }
 
-    static func make(_ r: WorkoutResult, zone: TimeZone = .current, bare: Bool = false) -> File? {
+    static func make(_ r: WorkoutResult, zone: TimeZone = .current, way: Way = .whole) -> File? {
         guard !r.sets.isEmpty, let d = r.detail, d.secs > 0 else { return nil }
         let start = Date(timeIntervalSince1970: d.start.rounded())
         var streams: File.Streams?
-        if !bare, let at = d.at, let hr = d.hr, at.count == hr.count {
+        let whole = way == .whole
+        if whole || way == .pulse, let at = d.at, let hr = d.hr, at.count == hr.count {
             var time: [Int] = [], beats: [Int] = []
             for (t, b) in zip(at, hr) where t >= 0 && t <= d.secs && t > (time.last ?? -1) && (30...250).contains(b) { time.append(t); beats.append(b) }
-            if time.count > 1 { streams = .init(time: time, active: time.map { _ in true }, heartrate: beats) }
+            if time.count > 1 { streams = .init(time: time, active: whole ? time.map { _ in true } : nil, heartrate: beats) }
         }
-        return File(start_time: local(start, TimeZone(secondsFromGMT: 0)!, "yyyy-MM-dd'T'HH:mm:ss'Z'"), utc_offset: zone.secondsFromGMT(for: start), elapsed_time: d.secs, active_time: bare ? nil : d.secs,
-                    total_calories: bare ? nil : d.cal.flatMap { $0 > 0 ? $0 : nil }, streams: streams,
+        return File(start_time: local(start, TimeZone(secondsFromGMT: 0)!, "yyyy-MM-dd'T'HH:mm:ss'Z'"), utc_offset: zone.secondsFromGMT(for: start), elapsed_time: d.secs, active_time: whole ? d.secs : nil,
+                    total_calories: whole ? d.cal.flatMap { $0 > 0 ? $0 : nil } : nil, streams: streams,
                     sets: r.sets.map { s in
                         .init(exercise_type: kind(s.n), repetitions: s.t == 1 ? nil : s.r, weight: s.w > 0 ? s.w : nil, duration: s.t == 1 ? s.r : nil)
                     })
@@ -100,6 +113,13 @@ enum StravaFile {
         text = text.replacingOccurrences(of: "<[^>]*>", with: "", options: .regularExpression)
         text = text.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
         return "\(code)" + (text.isEmpty ? "" : ": " + String(text.prefix(240)))
+    }
+
+    /// The answers about all the ways that were refused, each one once.
+    static func join(_ said: [String]) -> String? {
+        var l: [String] = []
+        for s in said where !l.contains(s) { l.append(s) }
+        return l.isEmpty ? nil : l.joined(separator: " / ")
     }
 
     /// Does a workout that waits go out now? One that Strava refused goes only when the person asks.

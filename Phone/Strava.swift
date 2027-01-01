@@ -50,7 +50,7 @@ final class Strava: NSObject, ObservableObject {
         if screen.hasPrefix("strava") {
             if screen == "stravaon" {
                 keys = Keys(id: "0", secret: "", refresh: "x")
-                sent = [.init(id: "1", title: "פלג גוף עליון", day: "2026-01-04", state: .done, note: StravaFile.Way.bare.note),
+                sent = [.init(id: "1", title: "פלג גוף עליון", day: "2026-01-04", state: .done, note: StravaFile.Way.bare.note, said: "201: Upload file invalid | There was an error processing your activity."),
                         .init(id: "2", title: "רגליים", day: "2026-01-02", state: .failed, note: "סטרווה לא קיבלה את האימון", said: "400: Bad Request | Upload file invalid", refused: true),
                         .init(id: "3", title: "רגליים", day: "2026-01-01", state: .failed, note: "סטרווה לא קיבלה את האימון")]
                 sample = ["2"]
@@ -202,10 +202,10 @@ final class Strava: NSObject, ObservableObject {
                 mark(r.id, .working)
                 do {
                     let key = try await access()
-                    var note: String?
-                    if r.run != nil { try await run(r, key) } else { note = try await sets(r, key).note }
+                    var went: Trouble?
+                    if r.run != nil { try await run(r, key) } else { went = try await sets(r, key) }
                     queue.remove(d)
-                    mark(r.id, .done, note.map { Trouble(text: $0, forGood: false) })
+                    mark(r.id, .done, went)
                 } catch {
                     let t = error as? Trouble ?? Trouble(text: "השליחה נכשלה", forGood: false)
                     mark(r.id, .failed, t)
@@ -218,29 +218,29 @@ final class Strava: NSObject, ObservableObject {
 
     private struct Upload: Decodable { var id_str: String?; var status: String?; var error: String?; var activity_id: Int? }
 
-    /// Tries the whole file, then a simpler one, then an activity that is typed in. Goes on only when Strava said a clear no. Returns the way that worked.
-    private func sets(_ r: WorkoutResult, _ key: String) async throws -> StravaFile.Way {
-        var first: Trouble?
+    /// Tries the whole file, then a simpler one, then an activity that is typed in. Goes on only when Strava said a clear no.
+    /// Returns what the person is told when it went in a simpler way, with Strava's own words about the ways it refused.
+    private func sets(_ r: WorkoutResult, _ key: String) async throws -> Trouble? {
+        var no: [String] = []
         for way in StravaFile.Way.allCases {
+            // with no pulse the second file is the same as the third
+            if way == .pulse, StravaFile.make(r, way: .pulse)?.streams == nil { continue }
             do {
                 if way == .typed { try await typed(r, key) } else { try await upload(r, key, way) }
-                return way
+                return way.note.map { Trouble(text: $0, forGood: false, said: StravaFile.join(no)) }
             } catch let t as Trouble where t.forGood {
-                if way == .typed {
-                    let all = [first?.said, t.said].compactMap { $0 }.joined(separator: " / ")
-                    throw Trouble(text: t.text, forGood: true, said: all.isEmpty ? nil : all)
-                }
-                first = first ?? t
+                if let s = t.said { no.append(s) }
+                if way == .typed { throw Trouble(text: t.text, forGood: true, said: StravaFile.join(no)) }
             }
         }
-        return .typed
+        return nil
     }
 
     private func upload(_ r: WorkoutResult, _ key: String, _ way: StravaFile.Way) async throws {
         let e = JSONEncoder()
         // each file has a name of its own, and the same one every time, so Strava can tell a workout that it already has
-        let name = "teep-\(r.id)" + (way == .bare ? "-b" : "")
-        guard let f = StravaFile.make(r, bare: way == .bare), let file = try? e.encode(f) else { throw Trouble(text: "אין מה לשלוח", forGood: true) }
+        let name = "teep-\(r.id)" + way.mark
+        guard let f = StravaFile.make(r, way: way), let file = try? e.encode(f) else { throw Trouble(text: "אין מה לשלוח", forGood: true) }
         let line = "teep-\(UUID().uuidString)"
         var body = Data()
         for (n, v) in [("data_type", "json"), ("sport_type", "WeightTraining"), ("name", StravaFile.title(r)), ("description", StravaFile.words(r)), ("trainer", "0"), ("external_id", name)] {
@@ -385,8 +385,8 @@ struct StravaView: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(s.title).font(.headline)
                 Text(line(s)).foregroundStyle(LockCard.dim)
-                if s.state == .failed, let t = s.said {
-                    Text("התשובה של סטרווה:").font(.subheadline).foregroundStyle(LockCard.dim).padding(.top, 6)
+                if s.state == .failed || s.state == .done, let t = s.said {
+                    Text(s.state == .done ? "מה סטרווה ענתה על הקובץ המלא:" : "התשובה של סטרווה:").font(.subheadline).foregroundStyle(LockCard.dim).padding(.top, 6)
                     Text(t).font(.subheadline.monospaced()).textSelection(.enabled).multilineTextAlignment(.leading)
                         .frame(maxWidth: .infinity, alignment: .leading).environment(\.layoutDirection, .leftToRight)
                 }
